@@ -116,8 +116,7 @@ def export(name, folder):
     intermediate=folder/(name+'.glb')
     intermediate.write_bytes(struct.pack('<4sIIII',b'glTF',2,28+len(data)+len(doc),len(doc),0x4e4f534a)+doc+struct.pack('<II',len(data),0x004e4942)+data)
     options=['-kn','-noq'] if name=='street' else ['-kn']
-    if name == 'street':
-        options += ['-si','0.5','-se','0.002']
+    # Keep both triangles of every road tile; reducing a two-triangle tile opens a visible hole.
     if name.startswith('hand_'):
         options += ['-si','0.38','-se','0.001']
     subprocess.run([packer,'-i',intermediate,'-o',dest/(name+'.glb'),'-cc','-ce','ext','-vp','16',*options],check=True)

@@ -34,6 +34,19 @@ try {
   await page.reload();await page.waitForFunction(()=>document.querySelector('#start').textContent==='再読み込み',{},{polling:100});
   await page.unroute('**/models/arms.glb');await button('start');
   await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+  const road=await page.evaluate(()=>{
+    // The white line's centre alone cannot detect a missing half of the near road tile.
+    const caster=new THREE.Raycaster(), down=new THREE.Vector3(0,-1,0);
+    const bad=[];
+    for(const x of [-.69,-.24,-.17,-.03,.03,.17,.24,.69])
+      for(const z of [-.69,-.24,-.17,-.03,.03,.17,.24,.69]) {
+        caster.set(new THREE.Vector3(x,.5,z),down);
+        const hit=caster.intersectObject(model.outside.children[0],true)[0];
+        if(!hit || Math.abs(hit.point.y)>1e-6) bad.push([x,z]);
+      }
+    return bad;
+  });
+  assert.deepEqual(road,[],'Holes or shifted vertices in the road around the white line');
   const stats=await info();
   const target=(release,mm)=>release+1000*Math.sqrt(2*(stats.H-mm/1000)/9.80665);
   let primedCount=requests.filter(x=>x.includes('/models/')).length;

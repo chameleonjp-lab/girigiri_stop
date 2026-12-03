@@ -41,11 +41,11 @@ export class Run {
     if (this.stop) this.failed = false;
     return this.stop;
   }
-  frame(now: number) {
+  frame(now: number, queuedInput = false) {
     if (this.stop || now < this.impact || this.failed) return;
     this.contactSeen ??= now;
     // Let queued input with a pre-contact timestamp settle before starting the dream.
-    this.failed = now - this.contactSeen >= contactDelayMs;
+    this.failed = !queuedInput && now - this.contactSeen >= contactDelayMs;
   }
 }
 

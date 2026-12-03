@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
 
-const clamp = T.MathUtils.clamp;
 const smooth = (v: number) => T.MathUtils.smoothstep(v, 0, 1);
 const vec = () => new T.Vector3();
 const point = vec();

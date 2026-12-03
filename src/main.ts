@@ -8,6 +8,7 @@ const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
 let wakeAt:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
+const scheduling=(navigator as Navigator & {scheduling?:{isInputPending():boolean}}).scheduling;
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
   const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
@@ -64,7 +65,8 @@ function drawGuides(g:Guide, label:string) {
 }
 function render(now:number) {
   if(!run) { if(dirty) world.intro(0); return false; }
-  run.frame(now);
+  const hadContactFrame=run.contactSeen!==null;
+  run.frame(now,now>=run.impact && !!scheduling?.isInputPending());
   const stop=run.stop;
   if(stop) {
     if(frozenAt===null) {
@@ -98,7 +100,8 @@ function render(now:number) {
     const t=(now-run.release)/1000;
     view('fall','落下中','タップで止める');
     const distance=distanceAt(run.height,t);
-    world.fall(distance,false);
+    // Leave the contact image on screen while queued native input is being delivered.
+    if(!hadContactFrame || dirty) world.fall(distance,false);
     if(now>=run.impact) wind.silence();else wind.level(.15+1.55*(1-distance/run.height));
     return true;
   }
@@ -131,6 +134,7 @@ el('resume').addEventListener('click',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();else request();});
 window.addEventListener('pagehide',()=>{if(run?.stop) save();pause();});
 window.addEventListener('pageshow',request);
+window.addEventListener('blur',pause);
 document.addEventListener('pointerdown',e=>{
   const hadPointer=pointers.size>0;
   pointers.add(e.pointerId);

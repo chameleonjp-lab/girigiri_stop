@@ -41,3 +41,12 @@ test('a sub-nanometre above 500 mm is a distant stop before rounding', () => {
   const exact = run.release + 1000 * Math.sqrt(2*(run.height-.5)/gravity);
   assert.equal(run.press(exact).mm, 500);
 });
+test('a queued press still wins after a stalled contact frame', () => {
+  const r = new Run(64,1000);
+  r.frame(r.impact+16);
+  r.frame(r.impact+750,true);
+  assert.equal(r.failed,false);
+  assert.equal(r.press(r.impact-.001).mm,1);
+  r.frame(r.impact+1000);
+  assert.equal(r.failed,false);
+});
