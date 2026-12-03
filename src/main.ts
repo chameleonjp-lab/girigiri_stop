@@ -50,7 +50,9 @@ function showResult(success:boolean) {
   bestText();
 }
 function rect():Rect {
-  return {x:0,y:0,w:world.width,h:world.heightPx-(el('result').hidden?0:el('result').offsetHeight)};
+  const result=el('result');
+  const height=result.hidden?world.heightPx:result.getBoundingClientRect().top-canvas.getBoundingClientRect().top;
+  return {x:0,y:0,w:world.width,h:Math.max(1,height)};
 }
 function drawGuides(g:Guide, label:string) {
   el('guides').hidden=false;
@@ -65,6 +67,7 @@ function drawGuides(g:Guide, label:string) {
   const decade=10**Math.floor(Math.log10(minMeters));
   const step=([1,2,5,10].find(n=>n*decade>=minMeters) ?? 10)*decade;
   b.style.setProperty('--tick',step*g.pixelsPerMeter+'px');
+  el('division').textContent='1目盛 '+(step>=1?step+' m':Math.round(step*1000)+' mm');
   el('scale').style.left=x+7+'px';el('scale').style.top=g.top-22+'px';el('scale').textContent=label;
   el('zero').style.left=x+7+'px';el('zero').style.top=g.base+1+'px';
 }

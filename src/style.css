@@ -40,3 +40,8 @@ body[data-view=wake] #top{display:none}
 
 body[data-view=wake] #caption{font-size:clamp(20px,5vw,30px);color:#f6eddc}
 body[data-view=wake] #record{font-size:clamp(13px,3vw,17px);font-weight:550}
+
+#measure-caption{display:flex;align-items:baseline;column-gap:.5em}
+#division{color:#d2dbda;font-size:10px;line-height:14px;white-space:nowrap}
+body:not([data-view=measure]) #division{display:none}
+@media(max-width:440px){#measure-caption{flex-direction:column}#division{height:14px}}

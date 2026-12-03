@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkGroundViews } from './ground-views.mjs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
 import { chromium, webkit } from 'playwright';
@@ -47,11 +48,12 @@ try {
     return bad;
   });
   assert.deepEqual(road,[],'Holes or shifted vertices in the road around the white line');
+  assert.equal(await page.locator('#cross').count(),0);
   const stats=await info();
   const target=(release,mm)=>release+1000*Math.sqrt(2*(stats.H-mm/1000)/9.80665);
   let primedCount=requests.filter(x=>x.includes('/models/')).length;
-  for(const [i,mm] of [37000,37,500,500.01,.01,0,3470,37,0,500].entries()) {
-    const w=i%3===1?700:402, h=i%3===1?402:i%3===2?874:700;
+  for(const [i,mm] of [37000,37,500,500.01,.01,0,3470,37,0,500,108,920,1,300].entries()) {
+    const w=i<10 && i%3===1?700:402, h=w===700?402:i<10 && i%3===2?874:700;
     await page.setViewportSize({width:w,height:h});
     const begin=await page.evaluate(()=>performance.now());
     await button(i===0?'start':'again');
@@ -61,10 +63,21 @@ try {
     const release=begin+1800;
     await step(release+1);assert.equal(await state(),'fall');
     await page.evaluate(t=>{window.press(t,'pointerdown',{isPrimary:false,pointerId:22});window.press(t,'pointerup',{isPrimary:false,pointerId:22});window.press(t,'pointerup');},release+1);
-    if(i===0) await shot('fall');
+    if(i===0) {
+      await shot('fall');
+    }
+    if(i===12) {
+      for(const mm of [301,299.99]) {
+        await step(target(release,mm));assert.equal(await state(),'fall');
+        assert.equal(await page.evaluate(()=>model.arms.visible),mm>300);
+      }
+    }
     const impact=target(release,0), t=target(release,mm);
     if(mm===0) {
-      await step(impact);await press(impact);
+      await step(impact);
+      assert.equal(await page.evaluate(()=>model.arms.visible),false);
+      if(i===5) await shot('contact');
+      await press(impact);
       await step(impact+181);await step(impact+521);assert.equal(await state(),'wake');
       assert.equal(await has('#again'),false);
       await step(impact+1800);assert.equal(await has('#again'),true);
@@ -88,6 +101,15 @@ try {
       return ['zero','scale'].map(id=>{const b=document.getElementById(id).getBoundingClientRect();
         return {id,inside:b.x>=0 && b.right<=innerWidth && b.y>=0 && b.bottom<=h,box:b.toJSON(),innerWidth,h};});
     });assert.ok(visible.every(o=>o.inside),'scale outside the viewport at '+mm+' '+JSON.stringify(visible));
+    const ruler=await page.evaluate(()=>{
+      const box=document.querySelector('#result').getBoundingClientRect();
+      const p=model.figure.localToWorld(model.forehead.clone()).project(model.side);
+      const ground=model.zero.clone().project(model.side);
+      const head=document.querySelector('#upper').getBoundingClientRect(),base=document.querySelector('#lower').getBoundingClientRect();
+      return [head.x-(1+p.x)*innerWidth/2,head.y-(1-p.y)*box.top/2,base.y-(1-ground.y)*box.top/2];
+    });
+    assert.ok(ruler.every(n=>Math.abs(n)<1),'guide moved after panel layout '+JSON.stringify(ruler));
+    if(i>=10) await shot('measure-'+mm);
     if(i===0) await shot('far');
     if(i===1) await shot('near-landscape');
     if(i===7) {await page.setViewportSize({width:402,height:700});await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await step(delivery+4800);await shot('near');}
@@ -127,6 +149,7 @@ try {
       }
     }
   }
+  await checkGroundViews(page);
   assert.equal(rows.length,12);console.log('12 views, 0 arm pixels. Max gap error (mm)',Math.max(...rows.map(r=>Math.abs(r.gap-r.mm))));
   await page.reload();await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
   assert.match(await page.locator('#home .best').innerText(),/1 mm/);
@@ -140,5 +163,5 @@ try {
   await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(23100);assert.equal(await state(),'intro');
-  assert.deepEqual(errors,[]);console.log('10 rounds, storage reload, required asset retry and manual resume passed.');
+  assert.deepEqual(errors,[]);console.log('14 rounds, storage reload, required asset retry and manual resume passed.');
 } finally { await browser?.close();await fixture.close(); }

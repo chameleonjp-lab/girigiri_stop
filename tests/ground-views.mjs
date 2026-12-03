@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+
+// Render the production model as a white silhouette on black. The expected
+// endpoint comes from visible pixels, independently of the guide calculation.
+export async function checkGroundViews(page) {
+  for (const [w,h] of [[402,700],[700,402]]) {
+    await page.setViewportSize({width:w,height:h});
+    const result=await page.evaluate(({w,h})=>{
+      const m=window.model,T=window.THREE;
+      m.resize();
+      const target=new T.WebGLRenderTarget(w,h);
+      const rgba=new Uint8Array(w*h*4);
+      const white=new T.MeshBasicMaterial({color:0xffffff});
+      function read(scene,camera) {
+        m.gl.setRenderTarget(target);
+        m.gl.render(scene,camera);
+        m.gl.readRenderTargetPixels(target,0,0,w,h,rgba);
+        m.gl.setRenderTarget(null);
+      }
+      const close=[];
+      for(const mm of [650,301,300.01,300,299.99,108,37,1,0]) {
+        m.fall(mm/1000,false);
+        const arms=m.arms.visible;
+        read(m.outside,m.first);
+        const withArms=rgba.slice();
+        m.arms.visible=false;
+        read(m.outside,m.first);
+        let changed=0,min=255,max=0;
+        for(let i=0;i<rgba.length;i+=4) {
+          if(withArms[i]!==rgba[i]||withArms[i+1]!==rgba[i+1]||withArms[i+2]!==rgba[i+2]) changed++;
+          min=Math.min(min,rgba[i]);max=Math.max(max,rgba[i]);
+        }
+        close.push({mm,arms,changed,contrast:max-min,height:m.first.position.y-m.zero.y,near:m.first.near});
+      }
+      const sides=[];
+      for(const mm of [1,37,108,300,500,920]) {
+        const guide=m.measure(mm/1000,{x:0,y:0,w,h});
+        const bg=m.outside.background;
+        const hidden=m.outside.children.filter(o=>o!==m.figure && o.visible);
+        hidden.forEach(o=>o.visible=false);m.outside.background=new T.Color(0);m.outside.overrideMaterial=white;
+        read(m.outside,m.side);
+        m.outside.overrideMaterial=null;m.outside.background=bg;hidden.forEach(o=>o.visible=true);
+        let edge=-1;
+        for(let px=Math.floor(guide.x)-2;px<=Math.ceil(guide.x)+2;px++) {
+          for(let py=0;py<h;py++) {
+            if(rgba[4*(py*w+px)]>127){edge=Math.max(edge,h-py);break;}
+          }
+        }
+        sides.push({mm,error:Math.abs(guide.top-edge),rulerMm:1000*(guide.base-guide.top)/guide.pixelsPerMeter,
+          scale:guide.pixelsPerMeter});
+      }
+      const wake=[];
+      for(const t of [0,.15,.4,1]) {
+        m.wake(t);
+        const arm=m.arms.getObjectByName('ARM_L');
+        const wrist=arm.getObjectByName('wrist').getWorldPosition(new T.Vector3());
+        const tip=arm.getObjectByName('middle_DIP').getWorldPosition(new T.Vector3());
+        wake.push({depth:wrist.z,tipZ:tip.z,y:wrist.y,screen:wrist.project(m.roomCam).toArray()});
+      }
+      m.intro(.5);
+      const restored=m.arms.parent===m.figure && m.arms.visible && m.arms.getObjectByName('V02_Sleeve_L').visible
+        && m.arms.getObjectByName('ARM_R').visible;
+      white.dispose();target.dispose();
+      return {close,sides,wake,restored};
+    },{w,h});
+    for(const row of result.close) {
+      assert.equal(row.arms,row.mm>300,'arm visibility at '+row.mm);
+      assert.equal(row.changed>0,row.mm>300,'arm pixels at '+JSON.stringify(row));
+      assert.ok(row.contrast>12 && row.near<row.height,'road lost at '+JSON.stringify(row));
+      if(row.mm<=1) assert.ok(row.height<=.002);
+    }
+    for(const row of result.sides) {
+      assert.ok(row.error<=2,'forehead silhouette is off the ruler '+JSON.stringify(row));
+      assert.ok(Math.abs(row.rulerMm-row.mm)<.0001);
+    }
+    assert.equal(result.sides[0].scale,result.sides[3].scale);
+    const [start,,,end]=result.wake;
+    assert.ok(result.wake.every((p,i,rows)=>Math.abs(p.screen[0])<1 && Math.abs(p.screen[1])<1 && (!i || p.depth<rows[i-1].depth)));
+    assert.ok(start.depth-end.depth>.38 && start.depth-end.depth>2*(end.y-start.y) && end.tipZ<end.depth);
+    assert.equal(result.restored,true);
+    console.log(w+'×'+h,'maximum silhouette error (CSS px)',Math.max(...result.sides.map(r=>r.error)).toFixed(2),
+      'camera height at 1 mm',(result.close.at(-2).height*1000).toFixed(3),'mm');
+  }
+}
