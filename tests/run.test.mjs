@@ -34,3 +34,10 @@ test('best survives worse, tied and malformed records', () => {
   assert.equal(keepBest(45,s),45); assert.equal(keepBest(45,s),45);
   assert.equal(keepBest(99,s),45); assert.equal(keepBest(1,s),1); assert.equal(writes,2);
 });
+test('a sub-nanometre above 500 mm is a distant stop before rounding', () => {
+  const s = score(.5000000000004, 2);
+  assert.equal(s.near, false); assert.equal(s.mm, 501);
+  const run = new Run(64.00807753603583, 86400000 * 4);
+  const exact = run.release + 1000 * Math.sqrt(2*(run.height-.5)/gravity);
+  assert.equal(run.press(exact).mm, 500);
+});

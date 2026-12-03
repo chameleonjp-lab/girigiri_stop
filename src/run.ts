@@ -11,10 +11,7 @@ export type Stop = Readonly<{ time: number; distance: number; mm: number; near: 
 export function score(distance: number, time: number): Stop | null {
   if (!(distance > 0)) return null;
   const raw = distance * 1000;
-  // Inverting the free-fall equation can put an integer boundary a few ULPs high.
-  const nearest = Math.round(raw);
-  const stable = Math.abs(raw - nearest) < 1e-9 && nearest > 0 ? nearest : raw;
-  return Object.freeze({ time, distance, mm: Math.ceil(stable), near: stable <= 500 });
+  return Object.freeze({ time, distance, mm: Math.ceil(raw), near: distance <= .5 });
 }
 
 export class Run {
@@ -32,7 +29,15 @@ export class Run {
   press(time: number) {
     if (this.stop || time < this.release || time >= this.impact) return null;
     const seconds = (time - this.release) / 1000;
-    this.stop = score(distanceAt(this.height, seconds), seconds);
+    let distance = distanceAt(this.height, seconds);
+    // Compare in the same timestamp domain at an exact integer-mm boundary.
+    // Subtracting a long-running page clock can otherwise shift 500 mm to 501 mm.
+    const closest = Math.round(distance * 1000);
+    if (Math.abs(distance * 1000 - closest) < 1e-5 && closest / 1000 <= this.height) {
+      const boundary = this.release + 1000 * Math.sqrt(2 * (this.height - closest / 1000) / gravity);
+      if (time === boundary) distance = closest / 1000;
+    }
+    this.stop = score(distance, seconds);
     if (this.stop) this.failed = false;
     return this.stop;
   }

@@ -36,6 +36,12 @@ export class World {
   readonly forehead=vec();
   readonly zero=vec();
   readonly handMixers: {mixer:T.AnimationMixer; action:T.AnimationAction}[]=[];
+  private readonly reachMorphs: {mesh:T.Mesh; index:number}[]=[];
+  private readonly wrists: {hand:T.Group; rest:T.Vector3; open:T.Vector3; restQ:T.Quaternion; openQ:T.Quaternion}[]=[];
+  private bakedHands:{mount:T.Group;animated:T.Object3D;still:T.Group}[]=[];
+  private reaching=false;
+  private gripBones:T.Object3D[]=[];
+  private roadSection?:T.Mesh;
   height=0;
   width=1; heightPx=1;
   private bedroom?:T.Scene;
@@ -72,9 +78,17 @@ export class World {
     for(const [side,hand] of [['L',left],['R',right]] as const) {
       const sleeve=required(sleeves.scene,'ARM_'+side);
       sleeve.position.set(0,0,0); this.arms.add(sleeve);
+      sleeve.traverse(o=>{
+        if(o instanceof T.Mesh && o.morphTargetDictionary?.FallReach!==undefined)
+          this.reachMorphs.push({mesh:o,index:o.morphTargetDictionary.FallReach});
+      });
       const cfg=course.mounts[side], mount=new T.Group();
       mount.position.fromArray(cfg.position); mount.quaternion.fromArray(cfg.quat);
       mount.scale.setScalar(cfg.wristScale); mount.add(hand.scene); sleeve.add(mount);
+      const sign=side==='R'?1:-1;
+      const openQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),sign*T.MathUtils.degToRad(86)).multiply(mount.quaternion);
+      this.wrists.push({hand:mount,rest:mount.position.clone(),restQ:mount.quaternion.clone(),
+        open:new T.Vector3(sign*.185,.069,.102),openQ});
       hand.scene.traverse(o=>{
         if (!(o instanceof T.Mesh)) return;
         const materials=Array.isArray(o.material)?o.material:[o.material];
@@ -90,8 +104,31 @@ export class World {
       const action=mixer.clipAction(T.AnimationClip.findByName(hand.animations,'Fist_Full'));
       action.setLoop(T.LoopOnce,1); action.clampWhenFinished=true; action.play();
       this.handMixers.push({mixer,action});
+      this.gripBones.push(required(hand.scene,'middle_PIP'));
     }
     this.hands(0);
+    // During free fall the finger pose is constant. Bake the evaluated v10 skin once
+    // so the GPU doesn't repeat skinning or fetch corrective shapes for every frame.
+    this.figure.updateMatrixWorld(true);
+    for(const {hand:mount} of this.wrists) {
+      const animated=mount.children[0], still=new T.Group();
+      mount.updateWorldMatrix(true,true);
+      const inverse=mount.matrixWorld.clone().invert();
+      animated.traverse(o=>{
+        if(!(o instanceof T.Mesh)) return;
+        if(o instanceof T.SkinnedMesh) o.skeleton.update();
+        const old=o.geometry, geometry=new T.BufferGeometry(), count=old.attributes.position.count;
+        const positions=new Float32Array(count*3);
+        for(let i=0;i<count;i++) o.getVertexPosition(i,point).toArray(positions,i*3);
+        geometry.setAttribute('position',new T.BufferAttribute(positions,3));
+        if(old.index) geometry.setIndex(old.index);
+        if(old.attributes.uv) geometry.setAttribute('uv',old.attributes.uv);
+        geometry.computeVertexNormals();
+        const mesh=new T.Mesh(geometry,o.material);mesh.applyMatrix4(inverse.clone().multiply(o.matrixWorld));still.add(mesh);
+      });
+      this.bakedHands.push({mount,animated,still});
+    }
+    this.reach(true);
     this.figure.updateMatrixWorld(true);
     // Inspect the decoded vertices (including skinning) once, before opening input.
     const minimum=this.lowest(this.figure);
@@ -103,15 +140,27 @@ export class World {
     const hemi=new T.HemisphereLight('#d3e5ff','#958375',.84);
     const sun=new T.DirectionalLight('#fff1dd',2.25);
     const [x,y,z]=course.sun; sun.position.set(x,z,-y).multiplyScalar(65);
-    this.outside.add(hemi,sun);
+    const fill=new T.DirectionalLight('#e4efff',1.2);fill.position.set(-6,4,3);
+    this.outside.add(hemi,sun,fill);
+    // Side cameras below the pavement see the material beneath the surveyed road surface.
+    this.roadSection=box(this.outside,[.01,250,400],[.14,-125,0],'#393733');
+    this.roadSection.visible=false;
     this.rail.position.set(0,this.standHeight,.32); this.outside.add(this.rail);
     box(this.outside,[9,.22,4.9],[-2.85,this.standHeight-.11,2.77],'#99948b');
     for(const x of [-1.45,1.45]) box(this.rail,[.045,.93,.045],[x,.465,0],'#596268',.36);
     box(this.rail,[3.05,.054,.054],[0,.93,0],'#707b81',.32);
     box(this.rail,[2.9,.022,.024],[0,.44,0],'#6f787d',.36);
-    this.resize(); this.intro(0); this.fall(this.height,false);
+    this.resize(); this.intro(.52); this.fall(this.height,false);
     this.measure(.037,{x:0,y:0,w:this.width,h:this.heightPx});
     this.gl.getContext().finish(); // uploads and the first stop render are complete before Start
+    const start=performance.now();
+    this.fall(12,false);this.gl.getContext().finish();
+    const cost=performance.now()-start;
+    if(cost>28) {
+      this.gl.setPixelRatio(Math.max(.6,this.gl.getPixelRatio()*Math.sqrt(20/cost)));
+      this.resize();
+      this.fall(this.height,true);this.gl.getContext().finish();
+    }
     this.intro(0);
   }
   lowest(group:T.Object3D) {
@@ -130,6 +179,9 @@ export class World {
     });
     return {position:result,names};
   }
+  syncSize() {
+    if(this.gl.domElement.clientWidth!==this.width || this.gl.domElement.clientHeight!==this.heightPx) this.resize();
+  }
   resize() {
     this.width=Math.max(1,this.gl.domElement.clientWidth);
     this.heightPx=Math.max(1,this.gl.domElement.clientHeight);
@@ -140,6 +192,18 @@ export class World {
     const bottom=this.heightPx-a.y-a.h;
     this.gl.setViewport(a.x,bottom,a.w,a.h);this.gl.setScissor(a.x,bottom,a.w,a.h);
     this.gl.setScissorTest(!!r);
+  }
+  private reach(active:boolean) {
+    if(this.reaching===active) return;
+    this.reaching=active;
+    for(const {mount,animated,still} of this.bakedHands) {
+      mount.remove(active?animated:still);mount.add(active?still:animated);
+    }
+    for(const {mesh,index} of this.reachMorphs) mesh.morphTargetInfluences![index]=Number(active);
+    for(const {hand,rest,open,restQ,openQ} of this.wrists) {
+      hand.position.copy(active?open:rest);
+      hand.quaternion.copy(active?openQ:restQ);
+    }
   }
   private hands(grip:number) {
     if(grip===this.lastHand) return;
@@ -160,38 +224,45 @@ export class World {
     this.figure.rotation.set(0,0,0); this.arms.position.set(0,0,0);
     this.arms.rotation.set(0,0,0);
     if(this.arms.parent!==this.figure) this.figure.add(this.arms);
-    this.hands(0);
   }
   intro(t:number) {
     const reach=smooth(t/.48),tip=smooth((t-.54)/.46);
     this.viewport(); this.firstLens();
-    this.body.visible=false;this.arms.visible=true;this.figure.visible=true;
+    this.body.visible=false;this.arms.visible=t>0;this.figure.visible=true;
+    this.roadSection!.visible=false;this.reach(false);
     this.rail.rotation.x=-tip*1.45;
     const h=this.standHeight;
-    this.first.position.set(0,h+1.48-.38*reach-1.00*tip,1.24-.59*reach-.65*tip);
+    this.first.position.set(0,h+1.76-.38*reach-1.26*tip,.92-.27*reach-.65*tip);
     this.first.up.set(0,1,-tip*.001);
-    this.first.lookAt(0,h+.58-.72*reach-5*tip,-2.55+2.55*tip);
+    this.first.lookAt(0,h-4.5-1.2*reach-2*tip,-1.5*(1-tip));
     this.place(this.height); this.hands(reach*(1-tip));
-    this.figure.position.set(0,h+.76-.67*tip,.34+.38*(1-reach)-.36*tip);
-    this.arms.rotation.x=-.85*(1-tip);
+    this.arms.rotation.x=.95-tip*.7;
+    // The two knuckles follow the actual hinge as the load bends the rail.
+    this.figure.position.set(0,0,0);
+    this.figure.updateWorldMatrix(true,true);
+    const grip=vec().add(this.gripBones[0].getWorldPosition(vec())).add(this.gripBones[1].getWorldPosition(vec())).multiplyScalar(.5);
+    const bar=this.rail.localToWorld(vec().set(0,.942,.014));
+    this.figure.position.copy(bar).sub(grip);
+    this.figure.position.y-=.24*(1-reach);
+    this.figure.position.z+=.83*(1-reach);
     this.gl.render(this.outside,this.first);
   }
   fall(distance:number, hideArms:boolean) {
     this.place(distance); this.viewport(); this.firstLens();this.rail.rotation.x=-1.45;
-    this.body.visible=false;this.arms.visible=!hideArms;
+    this.body.visible=false;this.arms.visible=!hideArms;this.reach(true);this.roadSection!.visible=false;
     this.first.position.set(this.zero.x,this.zero.y+distance+.12,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
     this.gl.render(this.outside,this.first);
   }
   measure(distance:number,rect:Rect):Guide {
-    this.place(distance); this.body.visible=true; this.arms.visible=false;
+    this.place(distance); this.body.visible=true; this.arms.visible=false;this.roadSection!.visible=true;
     this.viewport(rect);
     const a=rect.w/rect.h;
     const span=Math.max(.205,distance*1.24+Math.min(.85,.065+distance*.18),.195/a);
     const center=distance*.5+Math.min(.19,.028+distance*.055);
     const cam=this.side;
     cam.top=span/2;cam.bottom=-span/2;cam.left=-span*a/2;cam.right=span*a/2;
-    cam.near=.005;cam.far=400;
+    cam.near=.005;cam.far=23;
     cam.position.set(-2.15,center+.092,.005);cam.up.set(0,1,0);cam.lookAt(0,center,0);
     cam.updateProjectionMatrix();
     this.gl.render(this.outside,cam);
@@ -211,22 +282,29 @@ export class World {
     const pm=pane.material as T.MeshStandardMaterial; pm.emissive.set('#182235');
     box(room,[.035,.65,.085],[-.81,-.89,-1.93],'#282937');
     box(room,[.74,.04,.085],[-.81,-.88,-1.93],'#282937');
-    box(room,[.17,.23,.15],[.57,-.69,-1.98],'#887762');
+    const disk=new T.Mesh(new T.CylinderGeometry(.26,.27,.06,48),new T.MeshStandardMaterial({color:'#8f826b',roughness:.55}));
+    disk.rotation.x=Math.PI/2;disk.position.set(.35,.52,-2.22);room.add(disk);
+    const dome=new T.Mesh(new T.SphereGeometry(.21,40,24),new T.MeshStandardMaterial({color:'#d7b590',emissive:'#805e3d',roughness:.48}));
+    dome.scale.z=.32;dome.position.set(.35,.52,-2.16);room.add(dome);
     const bulb=new T.Mesh(new T.SphereGeometry(.077,20,14),new T.MeshBasicMaterial({color:'#ffc985'}));
-    bulb.position.set(.57,-.66,-1.87);room.add(bulb);
-    const glow=new T.PointLight('#ffb363',4.2,5,2);
-    glow.position.set(.53,-.55,-1.65); room.add(glow,new T.HemisphereLight('#9eb2dd','#303144',.52));
+    bulb.scale.setScalar(.38);bulb.position.set(.35,.48,-2.08);room.add(bulb);
+    const glow=new T.PointLight('#ffb363',1.85,5,2);
+    glow.position.set(.35,.48,-1.78);
+    const bounce=new T.PointLight('#ffdab3',.7,2,2);bounce.position.set(-.15,.20,.15);
+    room.add(glow,bounce,new T.HemisphereLight('#9eb2dd','#303144',.7));
     this.overlayArm=new T.Group(); room.add(this.overlayArm); this.bedroom=room;
   }
   wake(progress:number) {
     if(!this.bedroom) this.makeRoom();
     const t=smooth(progress);
     this.viewport();
-    this.overlayArm!.add(this.arms); this.arms.visible=true;
-    this.hands(.35*(1-t));
-    this.arms.position.set(.045,-.39+.28*t,-.35-.04*t);
-    this.arms.rotation.set(-1.20+.31*t,.13,-.22);
-    const other=required(this.arms,'ARM_L');other.visible=false;
+    if(this.arms.parent!==this.overlayArm) this.overlayArm!.add(this.arms);
+    this.arms.visible=true;
+    this.reach(false);this.hands(.4*(1-t));
+    this.arms.rotation.set(1.16+.15*t,-.35,-.53);
+    const wrist=point.fromArray(course.mounts.L.position).applyQuaternion(this.arms.quaternion);
+    this.arms.position.set(-.057,-.33+.25*t,-.28-.04*t).sub(wrist);
+    const other=required(this.arms,'ARM_R');other.visible=false;
     this.roomCam.aspect=this.width/this.heightPx;this.roomCam.updateProjectionMatrix();
     this.roomCam.position.set(0,0,.19);this.roomCam.lookAt(0,-.04,-2);
     this.gl.render(this.bedroom!,this.roomCam);

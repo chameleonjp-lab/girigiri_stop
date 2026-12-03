@@ -40,7 +40,7 @@ function showResult(success:boolean) {
   el('result').hidden=false;
   const stop=run?.stop;
   if(success && stop) {
-    el('caption').textContent=stop.near?'白線までの記録':'白線までの記録';
+    el('caption').textContent='白線までの記録';
     el('record').textContent=stop.mm.toLocaleString('ja-JP');
     const unit=document.createElement('small');unit.textContent='mm';el('record').append(unit);
   } else {
@@ -115,6 +115,7 @@ function render(now:number) {
 function frame(real:number) {
   raf=0;
   if(clock.pausedAt!==null || document.hidden) return;
+  world.syncSize();
   const animate=render(clock.at(real));dirty=false;
   if(animate) request();
 }
@@ -128,7 +129,7 @@ el('resume').addEventListener('click',()=>{
   el('paused').hidden=true;dirty=true;request();
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();else request();});
-window.addEventListener('pagehide',pause);
+window.addEventListener('pagehide',()=>{if(run?.stop) save();pause();});
 window.addEventListener('pageshow',request);
 document.addEventListener('pointerdown',e=>{
   const hadPointer=pointers.size>0;

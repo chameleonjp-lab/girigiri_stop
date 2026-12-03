@@ -39,3 +39,6 @@ body:not([data-view=home]):not([data-view=loading]) #sound{display:none}
 body[data-view=wake] #top{display:none}
 @media(max-height:470px){.panel{bottom:max(13px,env(safe-area-inset-bottom))}h1{font-size:44px}p{margin:4px 0;font-size:12px;line-height:1.45}.action{margin-top:8px;min-height:40px}#result{bottom:0;padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}#top{top:max(8px,env(safe-area-inset-top))}}
 @media(max-width:350px){#again{padding:8px 12px}.panel{left:16px;width:calc(100% - 32px)}}
+
+body[data-view=wake] #caption{font-size:clamp(20px,5vw,30px);color:#f6eddc}
+body[data-view=wake] #record{font-size:clamp(13px,3vw,17px);font-weight:550}
