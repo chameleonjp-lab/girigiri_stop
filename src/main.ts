@@ -1,0 +1,177 @@
+import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest } from './run';
+import { World, type Rect, type Guide } from './scene';
+import { Wind } from './audio';
+
+function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getElementById(id) as T; }
+const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
+const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
+let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
+let wakeAt:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
+let blockUntilUp=false;
+const scheduling=(navigator as Navigator & {scheduling?:{isInputPending():boolean}}).scheduling;
+try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
+function bestText() {
+  const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
+  document.querySelectorAll<HTMLElement>('.best').forEach(o=>o.textContent=storageFailed?'この端末に記録を保存できませんでした':b);
+}
+bestText();
+function view(name:string,place:string,hint='') {
+  if(document.body.dataset.view!==name) document.body.dataset.view=name;
+  if(el('place').textContent!==place) el('place').textContent=place;
+  if(el('hint').textContent!==hint) el('hint').textContent=hint;
+}
+function request() { if(!raf && ready && !document.hidden && clock.pausedAt===null) raf=requestAnimationFrame(frame); }
+function begin() {
+  if(failedLoad) { location.reload();return; }
+  if(!ready || clock.pausedAt!==null) return;
+  blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
+  run=new Run(world.height,clock.at(performance.now()));
+  frozenAt=wakeAt=null;saved=storageFailed=false;
+  el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
+  dirty=true;request();
+}
+function save() {
+  if(saved || !run?.stop) return;
+  saved=true;
+  try {best=keepBest(run.stop.mm,localStorage);}
+  catch {storageFailed=true;best=best===null?run.stop.mm:Math.min(best,run.stop.mm);}
+  bestText();
+}
+function showResult(success:boolean) {
+  el('result').hidden=false;
+  const stop=run?.stop;
+  if(success && stop) {
+    el('caption').textContent='白線までの記録';
+    el('record').textContent=stop.mm.toLocaleString('ja-JP');
+    const unit=document.createElement('small');unit.textContent='mm';el('record').append(unit);
+  } else {
+    el('caption').textContent='……夢だった。';el('record').textContent='失敗　地面に触れてしまった';
+  }
+  bestText();
+}
+function rect():Rect {
+  return {x:0,y:0,w:world.width,h:world.heightPx-(el('result').hidden?0:el('result').offsetHeight)};
+}
+function drawGuides(g:Guide, label:string) {
+  el('guides').hidden=false;
+  const x=Math.min(world.width-86,g.x+Math.min(world.width*.16,87));
+  const rule=(id:string,y:number,left:number)=>{
+    const o=el(id);o.style.left=left+'px';o.style.top=y+'px';o.style.width=Math.max(2,x-left+4)+'px';
+  };
+  rule('upper',g.top,g.x);rule('lower',g.base,g.groundX);
+  const b=el('bracket');b.style.left=x+'px';b.style.top=g.top+'px';b.style.height=Math.max(1,g.base-g.top)+'px';
+  el('scale').style.left=x+7+'px';el('scale').style.top=g.top-17+'px';el('scale').textContent=label;
+  el('zero').style.left=x+7+'px';el('zero').style.top=g.base+1+'px';
+}
+function render(now:number) {
+  if(!run) { if(dirty) world.intro(0); return false; }
+  const hadContactFrame=run.contactSeen!==null;
+  run.frame(now,now>=run.impact && !!scheduling?.isInputPending());
+  const stop=run.stop;
+  if(stop) {
+    if(frozenAt===null) {
+      frozenAt=now;wind.silence();
+      view('freeze','停止');world.fall(stop.distance,true);
+      return true;
+    }
+    save();
+    const elapsed=(now-frozenAt)/1000;
+    const lookback=Math.min(1,stop.time), duration=lookback*4;
+    if(stop.near && elapsed<duration+.52) {
+      view('replay','スロー再生','停止直前　× 0.25');
+      const d=elapsed>=duration?stop.distance:distanceAt(run.height,stop.time-lookback+elapsed/4);
+      world.fall(d,true);
+      const w=world.width,h=world.heightPx,k=Math.min(1,Math.max(0,(elapsed-duration)/.52));
+      const inset:Rect={x:(w*.61-9)*(1-k),y:Math.max(52,h*.10)*(1-k),w:w*(.37+.63*k),h:h*(.29+.71*k)};
+      world.measure(d,inset);
+      const o=el('inset').style;o.left=inset.x+'px';o.top=inset.y+'px';o.width=inset.w+'px';o.height=inset.h+'px';
+      return true;
+    }
+    if(el('result').hidden) showResult(true);
+    view('measure','距離測定');
+    drawGuides(world.measure(stop.distance,rect()),stop.near?stop.mm+' mm':stop.distance.toFixed(2)+' m');
+    return false;
+  }
+  if(now<run.release) {
+    view('intro','20F ／ 屋上','手すりをつかんで…');
+    world.intro((now-run.release+introMs)/introMs);return true;
+  }
+  if(!run.failed) {
+    const t=(now-run.release)/1000;
+    view('fall','落下中','タップで止める');
+    const distance=distanceAt(run.height,t);
+    // Leave the contact image on screen while queued native input is being delivered.
+    if(!hadContactFrame || dirty) world.fall(distance,false);
+    if(now>=run.impact) wind.silence();else wind.level(.15+1.55*(1-distance/run.height));
+    return true;
+  }
+  wakeAt??=now;
+  const t=(now-wakeAt)/1000;
+  view('wake','寝室');wind.silence();
+  if(t<.18) {el('black').style.opacity=String(Math.min(1,t/.1));return true;}
+  world.wake(Math.min(1,(t-.18)/1.15));
+  el('black').style.opacity=String(Math.max(0,1-(t-.18)/.4));
+  if(t<1.45) return true;
+  if(el('result').hidden) showResult(false);
+  return false;
+}
+function frame(real:number) {
+  raf=0;
+  if(clock.pausedAt!==null || document.hidden) return;
+  world.syncSize();
+  const animate=render(clock.at(real));dirty=false;
+  if(animate) request();
+}
+function pause() {
+  if(!run || clock.pausedAt!==null) return;
+  clock.pause(performance.now());cancelAnimationFrame(raf);raf=0;
+  wind.pause();pointers.clear();blockUntilUp=false;el('paused').hidden=false;
+}
+el('resume').addEventListener('click',()=>{
+  clock.resume(performance.now());blockUntilUp=pointers.size>0;wind.unlock();
+  el('paused').hidden=true;dirty=true;request();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();else request();});
+window.addEventListener('pagehide',()=>{if(run?.stop) save();pause();});
+window.addEventListener('pageshow',request);
+window.addEventListener('blur',pause);
+document.addEventListener('pointerdown',e=>{
+  const hadPointer=pointers.size>0;
+  pointers.add(e.pointerId);
+  if(!run || (e.target instanceof Element && e.target.closest('button')) ||
+      clock.pausedAt!==null || blockUntilUp || hadPointer || !e.isPrimary || e.button!==0) return;
+  const time=eventTime(e.timeStamp,performance.timeOrigin);
+  if(time<clock.resumedAt) return;
+  if(run.press(clock.at(time))) {
+    wind.silence(); el('black').style.opacity='0';el('result').hidden=true;
+    dirty=true;request();
+  }
+});
+function up(e:PointerEvent) {pointers.delete(e.pointerId);if(!pointers.size) blockUntilUp=false;}
+window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+document.addEventListener('contextmenu',e=>e.preventDefault());
+start.addEventListener('click',begin);el('again').addEventListener('click',begin);
+el('sound').addEventListener('click',()=>{
+  wind.enabled=!wind.enabled;
+  if(!wind.enabled) wind.silence();else wind.unlock();
+  el('sound').textContent=wind.enabled?'音あり':'消音';
+  el('sound').setAttribute('aria-pressed',String(wind.enabled));
+  el('sound').setAttribute('aria-label',wind.enabled?'音を切る':'音を出す');
+});
+window.addEventListener('resize',()=>{if(ready) {world.resize();dirty=true;request();}});
+function loadFailed() {
+  ready=false;failedLoad=true;cancelAnimationFrame(raf);raf=0;wind.silence();
+  el('home').hidden=false;el('result').hidden=true;el('paused').hidden=true;
+  el('guides').hidden=true;el('black').style.opacity='0';view('loading','準備中');
+  el('issue').textContent='街と人物を表示できませんでした。通信と3D表示を確認して、再読み込みしてください。';
+  start.disabled=false;start.textContent='再読み込み';
+}
+async function prepare() {
+  try {
+    world=new World(canvas);
+    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();loadFailed();});
+    await world.load();if(failedLoad) return;
+    ready=true;view('home','20F ／ 屋上');start.disabled=false;start.textContent='はじめる';
+  } catch(e) {console.error(e);loadFailed();}
+}
+void prepare();
