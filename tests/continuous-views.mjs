@@ -1,96 +1,76 @@
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 
-// Drive the normal Start/Retry callback, and sample what the WebGL canvas actually drew.
-export async function checkContinuousViews(page, captureDir) {
-  for (const [w,h] of [[402,700],[700,402]]) {
+// Exercise the normal game loop with different phases between refresh and impact.
+export async function checkContinuousViews(page,captureDir) {
+  for(const [w,h,hz,afterContact] of [[402,700,60,.25],[700,402,30,.8],[874,402,120,0]]) {
     await page.setViewportSize({width:w,height:h});
-    const capture = captureDir && w===402;
-    if(capture) await mkdir(captureDir,{recursive:true});
-    await page.evaluate(()=>{
-      const button=document.querySelector(document.querySelector('#home').hidden?'#again':'#start');
-      if(button.disabled || !button.getClientRects().length) throw Error('Play button unavailable');
-      button.click();
-      const release=performance.now()+1800;
-      window.step(release-600);
-      window.step(release+1);
-      const surface=document.createElement('canvas');
-      surface.width=216;surface.height=216;
-      window.sequence={
-        start:release+approach.entryTime-12,ctx:surface.getContext('2d',{willReadFrequently:true}),
-        wristError:0, middlePoses:0, bins:new Set(), frames:0, maxStep:0, maxScale:1, maxError:0, minContrast:255, arms:false
-      };
-      window.sequence.ctx.imageSmoothingQuality='high';
+    if(captureDir && hz===60) await mkdir(captureDir,{recursive:true});
+    const times=await page.evaluate(()=>{
+      const start=performance.now();
+      document.querySelector(document.querySelector('#home').hidden?'#again':'#start').click();
+      return {release:start+1800,impact:start+1800+1000*Math.sqrt(2*model.height/9.80665)};
     });
-    let n=0, result;
-    do {
-      result=await page.evaluate(({n,steps})=>{
-        const s=window.sequence, size=72, side=s.ctx.canvas.width;
-        for(let i=0;i<steps;i++){
-          const wall=s.start+(n+i)*1000/60;
-          window.step(wall);
-          if(document.body.dataset.view==='wake') {
-            s.wakeStart??=wall;
-            const ms=wall-s.wakeStart;
-            if(ms>=142) {
-              const t=Math.max(0,Math.min(1,(ms-260)/(340/3)));
-              const ease=t*t*t*(t*(6*t-15)+10);
-              const wrist=model.arms.getObjectByName('wrist').getWorldPosition(new THREE.Vector3());
-              s.wristError=Math.max(s.wristError,Math.abs(wrist.z-(-.057-.393*ease)));
-              if(t>0 && t<1) s.middlePoses++;
-            }
-            continue;
-          }
-          if(document.body.dataset.view!=='fall' || model.groundGap.value>.3) continue;
-          const d=model.groundGap.value*1000, height=model.first.position.y-model.zero.y;
-          if(s.last===0) continue;
-          s.arms ||= model.arms.visible;
-          s.ctx.drawImage(model.gl.domElement,0,0,side,side);
-          const raw=s.ctx.getImageData(0,0,side,side).data;
-          // Average a known area on both engines before matching texture coordinates.
-          // A single bilinear sample otherwise aliases individual grains as they move.
-          const pixels=new Float32Array(size*size);
-          for(let y=0;y<side;y++) for(let x=0;x<side;x++)
-            pixels[Math.floor(y/3)*size+Math.floor(x/3)]+=raw[(y*side+x)*4]/9;
-          let min=255,max=0,sum=0,count=0;
-          const ratio=height/(s.height??height);
-          for(let y=1;y<size-1;y++) for(let x=1;x<size-1;x++) {
-            const v=pixels[y*size+x];
-            min=Math.min(min,v);max=Math.max(max,v);
-            if(!s.previous) continue;
-            // Project each ground sample into the preceding frame, then compare brightness.
-            const px=(x+.5-size/2)*ratio+size/2-.5, py=(y+.5-size/2)*ratio+size/2-.5;
-            const left=Math.floor(px),top=Math.floor(py),fx=px-left,fy=py-top;
-            const j=top*size+left, p=s.previous;
-            const above=p[j]*(1-fx)+p[j+1]*fx;
-            const below=p[j+size]*(1-fx)+p[j+size+1]*fx;
-            sum+=(v-above*(1-fy)-below*fy)**2;count++;
-          }
-          if(s.previous) {
-            if(d>s.last+1e-8) throw Error('Distance increased at '+d);
-            s.maxStep=Math.max(s.maxStep,s.last-d);
-            s.maxScale=Math.max(s.maxScale,1/ratio);
-            s.maxError=Math.max(s.maxError,Math.sqrt(sum/count));
-          }
-          s.minContrast=Math.min(s.minContrast,max-min);
-          s.frames++;s.bins.add(Math.ceil(d));s.last=d;s.height=height;s.previous=pixels;
+    const dt=1000/hz;
+    // Include exact contact and two different positions within the shutter.
+    const exposure=Math.min(dt/2,1000/120), crossing=times.impact+exposure*afterContact;
+    let poses=0, steps=0;
+    for(let n=-Math.ceil(310/dt); n<=Math.ceil(1000/dt); n++) {
+      const now=crossing+n*dt;
+      const row=await page.evaluate(({now})=>{
+        window.step(now);
+        const view=document.body.dataset.view;
+        const wrist=model.arms.getObjectByName('wrist')?.getWorldPosition(new THREE.Vector3()).z;
+        return {view,black:Number(document.querySelector('#black').style.opacity),wrist,
+          result:!document.querySelector('#result').hidden};
+      },{now});
+      if(n<0) assert.equal(row.view,'fall');
+      else {
+        assert.equal(row.view,'wake');
+        const since=now-times.impact;
+        if(n===0) assert.ok(Math.abs(row.black-afterContact)<.001,'Contact shutter coverage '+row.black);
+        if(n>0 && since<140) assert.equal(row.black,1);
+        if(since>260 && since<260+340/3) {
+          const t=(since-260)/(340/3);
+          const ease=t*t*t*(t*(6*t-15)+10);
+          assert.ok(Math.abs(row.wrist-(-.057-.393*ease))<.0001);
+          poses++;
         }
-        return {done:!document.querySelector('#result').hidden, bins:s.bins.size,frames:s.frames,
-          maxStep:s.maxStep,maxScale:s.maxScale,maxError:s.maxError,minContrast:s.minContrast,arms:s.arms,
-          wristError:s.wristError,middlePoses:s.middlePoses,view:document.body.dataset.view};
-      },{n,steps:capture?1:10});
-      if(capture) await page.screenshot({path:captureDir+'/'+String(n).padStart(4,'0')+'.jpg',type:'jpeg',quality:91});
-      n+=capture?1:10;
-      assert.ok(n<650,'Contact sequence did not finish');
-    } while(!result.done);
-    console.log('Rendered approach',w,h,result);
-    assert.equal(result.view,'wake');
-    assert.equal(result.bins,301);
-    assert.ok(result.middlePoses>=6 && result.wristError<.0001,'Wake timing or hand anchor drifted');
-    assert.equal(result.arms,false);
-    assert.ok(result.maxStep<=1);
-    assert.ok(result.maxScale<1.11,'Sudden magnification');
-    assert.ok(result.minContrast>12,'Missing paint texture');
-    assert.ok(result.maxError<16,'Discontinuous road pixels');
+        assert.equal(row.result,since>=940);
+      }
+      if(captureDir && hz===60) await page.screenshot({path:captureDir+'/'+String(steps).padStart(4,'0')+'.jpg',type:'jpeg'});
+      steps++;
+    }
+    const paint=await page.evaluate(()=>{
+      const m=window.model, exposure=1/120;
+      const end=Math.sqrt(2*m.height/9.80665);
+      const sample=()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=96;canvas.height=150;
+        return canvas.getContext('2d',{willReadFrequently:true});
+      };
+      const actual=sample(),reference=sample(),still=sample();
+      const draw=ctx=>ctx.drawImage(m.gl.domElement,0,0,96,150);
+      const pixels=ctx=>ctx.getImageData(0,0,96,150).data;
+      m.fallFrame(m.height,end,exposure);draw(actual);
+      // The independently composited reference uses the ordinary sharp renderer.
+      for(let i=0;i<12;i++) {
+        const t=end-exposure*(1-(i+.5)/12);
+        m.fall(m.height-.5*9.80665*t*t,false);
+        reference.globalAlpha=1/(i+1);draw(reference);
+      }
+      m.fall(0,false);draw(still);
+      const a=pixels(actual),r=pixels(reference),z=pixels(still);
+      let error=0,staticError=0;
+      for(let i=0;i<r.length;i+=4) {error+=(a[i]-r[i])**2;staticError+=(z[i]-r[i])**2;}
+      const info=m.gl.info;info.autoReset=false;info.reset();
+      m.fallFrame(m.height,Math.sqrt(2*(m.height-.3)/9.80665),exposure);
+      const calls=info.render.calls;info.autoReset=true;
+      return {rms:Math.sqrt(4*error/r.length),staticRms:Math.sqrt(4*staticError/r.length),calls};
+    });
+    assert.ok(paint.rms<9 && paint.rms<paint.staticRms/2,'Shutter differs from moving paint '+JSON.stringify(paint));
+    if(w===402) assert.ok(paint.calls<100,'Out-of-view city drawn repeatedly '+paint.calls);
+    assert.ok(poses>=3);
+    console.log(w+'×'+h,hz+' Hz, release to impact:',(times.impact-times.release).toFixed(3),'ms;',poses,'intermediate arm poses');
   }
 }

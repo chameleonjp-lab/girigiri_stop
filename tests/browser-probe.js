@@ -1,6 +1,5 @@
 // Imported only by the browser test server. Never included by the release entry.
 import { World } from '../src/scene';
-import { Approach } from '../src/run';
 import * as THREE from 'three';
 
 const load = World.prototype.load;
@@ -8,7 +7,6 @@ World.prototype.load = async function () {
   await load.call(this);
   window.model = this;
   window.THREE = THREE;
-  window.approach = new Approach(this.height);
 };
 
 let now = 1000;

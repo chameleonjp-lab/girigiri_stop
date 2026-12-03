@@ -1,4 +1,4 @@
-import { Run, Clock, eventTime, introMs, keepBest, readBest } from './run';
+import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
 
@@ -6,9 +6,8 @@ function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getE
 const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
 const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
-let wakeAt:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
+let lastFallFrame:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
-const scheduling=(navigator as Navigator & {scheduling?:{isInputPending():boolean}}).scheduling;
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
   const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
@@ -26,7 +25,7 @@ function begin() {
   if(!ready || clock.pausedAt!==null) return;
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
   run=new Run(world.height,clock.at(performance.now()));
-  frozenAt=wakeAt=null;saved=storageFailed=false;
+  frozenAt=lastFallFrame=null;saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
 }
@@ -73,8 +72,6 @@ function drawGuides(g:Guide, label:string) {
 }
 function render(now:number) {
   if(!run) { if(dirty) world.intro(0); return false; }
-  const hadContactFrame=run.contactSeen!==null;
-  run.frame(now,hadContactFrame && !!scheduling?.isInputPending());
   const stop=run.stop;
   if(stop) {
     if(frozenAt===null) {
@@ -87,7 +84,7 @@ function render(now:number) {
     const lookback=Math.min(1,stop.time), duration=lookback*4;
     if(stop.near && elapsed<duration+.52) {
       view('replay','スロー再生','停止直前　× 0.25');
-      const d=elapsed>=duration?stop.distance:run.replayDistance(stop.time-lookback+elapsed/4);
+      const d=elapsed>=duration?stop.distance:distanceAt(run.height,stop.time-lookback+elapsed/4);
       world.fall(d,true);
       const w=world.width,h=world.heightPx,k=Math.min(1,Math.max(0,(elapsed-duration)/.52));
       const inset:Rect={x:(w*.61-9)*(1-k),y:Math.max(52,h*.10)*(1-k),w:w*(.37+.63*k),h:h*(.29+.71*k)};
@@ -104,18 +101,24 @@ function render(now:number) {
     view('intro','20F ／ 屋上','手すりをつかんで…');
     world.intro((now-run.release+introMs)/introMs);return true;
   }
-  if(!run.failed) {
+  const elapsed=(now-run.release)/1000;
+  const sinceImpact=(now-run.impact)/1000;
+  const exposure=Math.min(1/120, Math.max(0,(now-(lastFallFrame ?? now-1000/60))/2000));
+  lastFallFrame=now;
+  if(sinceImpact<0) {
     view('fall','落下中','タップで止める');
-    const distance=run.distance;
-    // Leave the contact image on screen while queued native input is being delivered.
-    if(!hadContactFrame || dirty) world.fall(distance,false);
-    if(run.contactSeen!==null) wind.silence();else wind.level(.15+1.55*(1-distance/run.height));
+    world.fallFrame(run.height,elapsed,exposure);
+    wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
   }
-  wakeAt??=now;
-  const t=(now-wakeAt)/1000;
+  const t=sinceImpact;
   view('wake','寝室');wind.silence();
-  if(t<.14) {el('black').style.opacity=String(Math.min(1,t/.09));return true;}
+  if(t<.14) {
+    // Only the part of this shutter interval before contact contains road.
+    if(exposure>t) world.fallFrame(run.height,(run.impact-run.release)/1000,exposure-t);
+    el('black').style.opacity=String(exposure>t ? t/exposure : 1);
+    return true;
+  }
   world.wake(Math.max(0,Math.min(1,(t-.26)/(.34/3))));
   el('black').style.opacity=String(Math.max(0,1-(t-.14)/.12));
   if(t<.94) return true;
