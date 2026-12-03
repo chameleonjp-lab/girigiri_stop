@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkContinuousViews } from './continuous-views.mjs';
 import { checkGroundViews } from './ground-views.mjs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
@@ -7,7 +8,7 @@ import { chromium, webkit } from 'playwright';
 const captures=process.env.CAPTURE_DIR;
 if(captures) await mkdir(captures,{recursive:true});
 const fixture = await createServer({
-  server:{host:'127.0.0.1',port:0},logLevel:'error',
+  server:{hmr:false,watch:null,host:'127.0.0.1',port:0},logLevel:'error',
   plugins:[{name:'browser-test-entry',transformIndexHtml:{order:'pre',handler:html=>html.replace('./src/main.ts','./tests/browser-probe.js')}}]
 });
 await fixture.listen();
@@ -50,7 +51,21 @@ try {
   assert.deepEqual(road,[],'Holes or shifted vertices in the road around the white line');
   assert.equal(await page.locator('#cross').count(),0);
   const stats=await info();
-  const target=(release,mm)=>release+1000*Math.sqrt(2*(stats.H-mm/1000)/9.80665);
+  const times=await page.evaluate(()=>Object.fromEntries(
+    [37000,37,500,500.01,.01,0,3470,108,920,1,301,300,299.99].map(mm=>[mm,approach.timeAtDistance(mm/1000)])));
+  const target=(release,mm)=>mm>=300 ? release+times[mm] :
+    Math.ceil(release+times[300])+(times[mm]-times[300]);
+  const approachTo=(release,until)=>page.evaluate(({entry,until})=>{
+    if(until<entry) return;
+    if(performance.now()<entry) window.step(entry);
+    // The input matrix exercises the frame clock. The two continuous-view runs
+    // below separately rasterize and read every frame through real contact.
+    const render=model.gl.render;
+    try {
+      model.gl.render=()=>{};
+      while(performance.now()+16<until) window.step(performance.now()+16);
+    } finally { model.gl.render=render; }
+  },{entry:Math.ceil(release+times[300]),until});
   let primedCount=requests.filter(x=>x.includes('/models/')).length;
   for(const [i,mm] of [37000,37,500,500.01,.01,0,3470,37,0,500,108,920,1,300].entries()) {
     const w=i<10 && i%3===1?700:402, h=w===700?402:i<10 && i%3===2?874:700;
@@ -68,16 +83,17 @@ try {
     }
     if(i===12) {
       for(const mm of [301,299.99]) {
-        await step(target(release,mm));assert.equal(await state(),'fall');
+        await approachTo(release,target(release,mm));await step(target(release,mm));assert.equal(await state(),'fall');
         assert.equal(await page.evaluate(()=>model.arms.visible),mm>300);
       }
     }
     const impact=target(release,0), t=target(release,mm);
+    await approachTo(release,t);
     if(mm===0) {
-      await step(impact);
+      await step(impact+.000001);
       assert.equal(await page.evaluate(()=>model.arms.visible),false);
       if(i===5) await shot('contact');
-      await press(impact);
+      await press(impact+.000001);
       await step(impact+181);await step(impact+521);assert.equal(await state(),'wake');
       assert.equal(await has('#again'),false);
       await step(impact+1800);assert.equal(await has('#again'),true);
@@ -85,7 +101,7 @@ try {
       continue;
     }
     const delivery=Math.max(t+1,i===1?impact+16:t+1);
-    await step(delivery);
+    await approachTo(release,delivery);await step(delivery);
     await press(t);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
@@ -163,5 +179,8 @@ try {
   await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(23100);assert.equal(await state(),'intro');
+  await page.reload();
+  await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+  await checkContinuousViews(page,process.env.CONTINUITY_CAPTURE_DIR);
   assert.deepEqual(errors,[]);console.log('14 rounds, storage reload, required asset retry and manual resume passed.');
 } finally { await browser?.close();await fixture.close(); }

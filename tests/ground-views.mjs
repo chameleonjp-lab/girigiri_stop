@@ -18,7 +18,7 @@ export async function checkGroundViews(page) {
         m.gl.setRenderTarget(null);
       }
       const close=[];
-      for(const mm of [650,301,300.01,300,299.99,108,37,1,0]) {
+      for(const mm of [1100,650,301,300.01,300,299.99,108,37,1,0]) {
         m.fall(mm/1000,false);
         const arms=m.arms.visible;
         read(m.outside,m.first);
@@ -55,7 +55,10 @@ export async function checkGroundViews(page) {
         const arm=m.arms.getObjectByName('ARM_L');
         const wrist=arm.getObjectByName('wrist').getWorldPosition(new T.Vector3());
         const tip=arm.getObjectByName('middle_DIP').getWorldPosition(new T.Vector3());
-        wake.push({depth:wrist.z,tipZ:tip.z,y:wrist.y,screen:wrist.project(m.roomCam).toArray()});
+        const elbow=m.wakeSleeve.elbow;
+        const upper=elbow.distanceTo(new T.Vector3(-.17,-.16,.058)), fore=elbow.distanceTo(wrist);
+        const handError=wrist.distanceTo(m.wakeSleeve.wrist);
+        wake.push({upper,fore,handError,depth:wrist.z,tipZ:tip.z,y:wrist.y,screen:wrist.project(m.roomCam).toArray()});
       }
       m.intro(.5);
       const restored=m.arms.parent===m.figure && m.arms.visible && m.arms.getObjectByName('V02_Sleeve_L').visible
@@ -65,7 +68,8 @@ export async function checkGroundViews(page) {
     },{w,h});
     for(const row of result.close) {
       assert.equal(row.arms,row.mm>300,'arm visibility at '+row.mm);
-      assert.equal(row.changed>0,row.mm>300,'arm pixels at '+JSON.stringify(row));
+      if(row.mm>=1100) assert.ok(row.changed>0,'No visible hands before withdrawal');
+      if(row.mm<=301) assert.equal(row.changed,0,'Fingertips popped at '+JSON.stringify(row));
       assert.ok(row.contrast>12 && row.near<row.height,'road lost at '+JSON.stringify(row));
       if(row.mm<=1) assert.ok(row.height<=.002);
     }
@@ -77,6 +81,9 @@ export async function checkGroundViews(page) {
     const [start,,,end]=result.wake;
     assert.ok(result.wake.every((p,i,rows)=>Math.abs(p.screen[0])<1 && Math.abs(p.screen[1])<1 && (!i || p.depth<rows[i-1].depth)));
     assert.ok(start.depth-end.depth>.38 && start.depth-end.depth>2*(end.y-start.y) && end.tipZ<end.depth);
+    for(const pose of result.wake) {
+      assert.ok(Math.abs(pose.upper-.312)<1e-6 && Math.abs(pose.fore-.296)<1e-6 && pose.handError<1e-6);
+    }
     assert.equal(result.restored,true);
     console.log(w+'×'+h,'maximum silhouette error (CSS px)',Math.max(...result.sides.map(r=>r.error)).toFixed(2),
       'camera height at 1 mm',(result.close.at(-2).height*1000).toFixed(3),'mm');

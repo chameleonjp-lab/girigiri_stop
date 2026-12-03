@@ -38,6 +38,7 @@ export class World {
   readonly zero=vec();
   readonly handMixers: {mixer:T.AnimationMixer; action:T.AnimationAction}[]=[];
   private readonly reachMorphs: {mesh:T.Mesh; index:number}[]=[];
+  private readonly sleeveRoots: T.Object3D[] = [];
   private readonly wrists: {hand:T.Group; rest:T.Vector3; open:T.Vector3; restQ:T.Quaternion; openQ:T.Quaternion}[]=[];
   private bakedHands:{mount:T.Group;animated:T.Object3D;still:T.Group}[]=[];
   private reaching=false;
@@ -49,6 +50,7 @@ export class World {
   private roomCam=new T.PerspectiveCamera(62,1,.01,12);
   private wakeSleeve?: WakeSleeve;
   private leftSleeve!: T.Object3D;
+  private originalSleeve: T.Object3D[] = [];
   private readonly groundGap={value:64};
   private overlayArm?:T.Object3D;
   private standHeight=0;
@@ -82,7 +84,7 @@ export class World {
     }
     for(const [side,hand] of [['L',left],['R',right]] as const) {
       const sleeve=required(sleeves.scene,'ARM_'+side);
-      sleeve.position.set(0,0,0); this.arms.add(sleeve);
+      sleeve.position.set(0,0,0); this.arms.add(sleeve); this.sleeveRoots.push(sleeve);
       sleeve.traverse(o=>{
         if(o instanceof T.Mesh && o.morphTargetDictionary?.FallReach!==undefined)
           this.reachMorphs.push({mesh:o,index:o.morphTargetDictionary.FallReach});
@@ -112,6 +114,7 @@ export class World {
       this.gripBones.push(required(hand.scene,'middle_PIP'));
     }
     this.leftSleeve=required(this.arms,'V02_Sleeve_L');
+    this.originalSleeve = ['V02_Sleeve_L','V02_Cuff_L','V08_WristPlug_L'].map(n=>required(this.arms,n));
     this.hands(0);
     // During free fall the finger pose is constant. Bake the evaluated v10 skin once
     // so the GPU doesn't repeat skinning or fetch corrective shapes for every frame.
@@ -162,7 +165,7 @@ export class World {
     for(const x of [-1.45,1.45]) box(this.rail,[.045,.93,.045],[x,.465,0],'#596268',.36);
     box(this.rail,[3.05,.054,.054],[0,.93,0],'#707b81',.32);
     box(this.rail,[2.9,.022,.024],[0,.44,0],'#6f787d',.36);
-    this.resize(); this.intro(.52); this.fall(this.height,false);
+    this.resize(); this.wake(0); this.intro(.52); this.fall(this.height,false);
     this.measure(.037,{x:0,y:0,w:this.width,h:this.heightPx});
     this.gl.getContext().finish(); // uploads and the first stop render are complete before Start
     const start=performance.now();
@@ -234,7 +237,9 @@ export class World {
   }
   private place(distance:number) {
     this.groundGap.value=distance;
-    this.leftSleeve.visible=true;
+    for(const part of this.originalSleeve) part.visible=true;
+    this.sleeveRoots[1].visible=true;
+    for(const sleeve of this.sleeveRoots) sleeve.position.x=0;
     this.figure.position.set(this.zero.x-this.forehead.x,this.zero.y+distance-this.forehead.y,this.zero.z-this.forehead.z);
     this.figure.rotation.set(0,0,0); this.arms.position.set(0,0,0);
     this.arms.rotation.set(0,0,0);
@@ -265,6 +270,10 @@ export class World {
   fall(distance:number, hideArms:boolean) {
     this.place(distance); this.viewport(); this.rail.rotation.x=-1.45;
     this.body.visible=false;this.arms.visible=!hideArms && distance>.3;this.reach(true);this.roadSection!.visible=false;
+    // Let the fingertips slide out of view before the 300 mm cutoff.
+    const withdraw=.20*(1-smooth((distance-.30)/.70));
+    this.sleeveRoots[0].position.x=-withdraw;
+    this.sleeveRoots[1].position.x=withdraw;
     // Move continuously from eye height to the forehead camera near contact.
     // At zero a sub-millimetre clearance keeps the surveyed road in front of the lens.
     const offset=.00045+(.12-.00045)*smooth(distance/.30);
@@ -313,30 +322,29 @@ export class World {
     bulb.scale.setScalar(.38);bulb.position.set(.35,.48,-2.08);room.add(bulb);
     const glow=new T.PointLight('#ffb363',1.85,5,2);
     glow.position.set(.35,.48,-1.78);
-    const bounce=new T.PointLight('#ffdab3',.7,2,2);bounce.position.set(-.15,.20,.15);
+    const bounce=new T.PointLight('#ffdab3',.44,2,2);bounce.position.set(-.15,.20,.15);
     room.add(glow,bounce,new T.HemisphereLight('#9eb2dd','#303144',.7));
     this.overlayArm=new T.Group(); room.add(this.overlayArm); this.bedroom=room;
   }
   wake(progress:number) {
     if(!this.bedroom) this.makeRoom();
-    const t=1-(1-progress)**3;
     this.viewport();
     if(this.arms.parent!==this.overlayArm) this.overlayArm!.add(this.arms);
     this.arms.visible=true;
-    this.reach(false);this.hands(.54*(1-t));
+    this.reach(false);
     if(!this.wakeSleeve) {
-      this.wakeSleeve=new WakeSleeve(this.leftSleeve,this.arms);
+      this.hands(0);
+      this.wakeSleeve=new WakeSleeve(this.leftSleeve,this.arms,this.wrists[0].hand);
       this.bedroom!.add(this.wakeSleeve.mesh);
     }
-    this.leftSleeve.visible=false;
-    this.arms.rotation.set(.82+.16*t,-.32-.54*t,-.47+.15*t);
-    const wrist=point.fromArray(course.mounts.L.position).applyQuaternion(this.arms.quaternion);
-    this.arms.position.set(-.034+.06*t,-.060+.12*t,-.10-.40*t).sub(wrist);
-    this.wakeSleeve.pose(this.arms);
-    const other=required(this.arms,'ARM_R');other.visible=false;
+    for(const part of this.originalSleeve) part.visible=false;
+    for(const sleeve of this.sleeveRoots) sleeve.position.x=0;
+    this.sleeveRoots[1].visible=false;
+    this.hands(.18*(1-smooth(progress)));
+    this.wakeSleeve.pose(this.arms,progress);
     this.roomCam.aspect=this.width/this.heightPx;this.roomCam.updateProjectionMatrix();
     this.roomCam.position.set(0,0,.19);this.roomCam.lookAt(0,-.04,-2);
     this.gl.render(this.bedroom!,this.roomCam);
-    other.visible=true;
+
   }
 }
