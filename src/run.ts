@@ -10,7 +10,9 @@ export type Stop = Readonly<{ time: number; distance: number; mm: number; near: 
 export function score(distance: number, time: number): Stop | null {
   if (!(distance > 0)) return null;
   const raw = distance * 1000;
-  return Object.freeze({ time, distance, mm: Math.ceil(raw), near: distance <= .5 });
+  const nearest = Math.round(raw);
+  const mm = distance === nearest / 1000 ? nearest : Math.ceil(raw);
+  return Object.freeze({ time, distance, mm, near: distance <= .5 });
 }
 
 export class Run {

@@ -11,7 +11,8 @@ export class FallExposure {
 
   constructor(gl: T.WebGLRenderer) {
     const hdr = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
-    this.target = new T.WebGLRenderTarget(1,1,{type: hdr ? T.HalfFloatType : T.UnsignedByteType});
+    this.target = new T.WebGLRenderTarget(1,1,{type: hdr ? T.HalfFloatType : T.UnsignedByteType,
+      minFilter:T.NearestFilter,magFilter:T.NearestFilter});
     this.material = new T.MeshBasicMaterial({map:this.target.texture,transparent:true,
       depthTest:false,depthWrite:false,blending:T.NormalBlending});
     this.scene.add(new T.Mesh(new T.PlaneGeometry(2,2),this.material));

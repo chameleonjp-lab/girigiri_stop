@@ -30,6 +30,8 @@ export type Rect = {x:number;y:number;w:number;h:number};
 export class World {
   readonly gl: T.WebGLRenderer;
   private readonly exposure: FallExposure;
+  private readonly streetBounds: {mesh:T.Mesh; box:T.Box3}[] = [];
+  private readonly outsideShutter: T.Mesh[] = [];
   readonly outside=new T.Scene();
   readonly first=new T.PerspectiveCamera(55,1,.003,500);
   readonly side=new T.OrthographicCamera();
@@ -73,6 +75,13 @@ export class World {
       ['street','player','arms','hand_L','hand_R'].map(n=>loader.loadAsync('./models/'+n+'.glb')));
     const sectionMap=await prepareRoadDetail(street.scene,this.groundGap);
     this.outside.add(street.scene,this.figure);
+    street.scene.updateMatrixWorld(true);
+    street.scene.traverse(node=>{
+      if(!(node instanceof T.Mesh)) return;
+      node.geometry.computeBoundingBox();
+      const box=node.geometry.boundingBox!.clone().applyMatrix4(node.matrixWorld);
+      this.streetBounds.push({mesh:node,box});
+    });
     required(street.scene,'ROAD_ZERO').getWorldPosition(this.zero);
     this.figure.add(this.body,this.arms);
     this.body.add(player.scene);
@@ -142,6 +151,8 @@ export class World {
       this.bakedHands.push({mount,animated,still});
     }
     this.reach(true);
+    // The near pass can include still-visible fingers on approach to the apron.
+    this.arms.traverse(part=>part.layers.enable(closeRoadLayer));
     this.figure.updateMatrixWorld(true);
     // Inspect the decoded vertices (including skinning) once, before opening input.
     const minimum=this.lowest(this.figure);
@@ -274,6 +285,9 @@ export class World {
     this.figure.position.z+=.83*(1-reach);
     this.gl.render(this.outside,this.first);
   }
+  private cameraClearance(distance:number) {
+    return distance+.00045+(.12-.00045)*smooth(distance/.30);
+  }
   fall(distance:number, hideArms:boolean) {
     this.place(distance); this.viewport(); this.rail.rotation.x=-1.45;
     this.body.visible=false;this.arms.visible=!hideArms && distance>.3;this.reach(true);this.roadSection!.visible=false;
@@ -283,11 +297,10 @@ export class World {
     this.sleeveRoots[1].position.x=withdraw;
     // Move continuously from eye height to the forehead camera near contact.
     // At zero a sub-millimetre clearance keeps the surveyed road in front of the lens.
-    const offset=.00045+(.12-.00045)*smooth(distance/.30);
-    const clearance=distance+offset;
+    const clearance=this.cameraClearance(distance);
     this.firstLens(Math.min(.003,clearance*.22));
     const halfHeight=clearance*Math.tan(T.MathUtils.degToRad(this.first.fov/2));
-    if (distance<=.3 && halfHeight*Math.max(1,this.first.aspect)<apronHalfWidth)
+    if (halfHeight*Math.max(1,this.first.aspect)<apronHalfWidth)
       this.first.layers.set(closeRoadLayer);
     this.first.position.set(this.zero.x,this.zero.y+clearance,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
@@ -304,9 +317,28 @@ export class World {
     // Distant features move little. More samples resolve the paint when it
     // rapidly fills the view. A long stall never creates an unbounded exposure.
     const count=Math.min(12,Math.max(2,Math.ceil(8*travel/Math.max(.025,distance))));
-    this.exposure.render(this.gl,count,fraction=>{
-      this.fall(distanceAt(height,start+fraction*(end-start)),false);
-    });
+    // The downward camera approaches a fixed point. Every later view in this
+    // shutter fits inside the first view's cone. Use tight static mesh bounds
+    // once per frame; elongated city meshes have much looser bounding spheres.
+    const y=this.zero.y+this.cameraClearance(distanceAt(height,start));
+    const aspect=this.width/this.heightPx;
+    const tanY=18/course.lens*Math.max(1,1/aspect);
+    for(const {mesh,box} of this.streetBounds) {
+      const halfZ=(y-box.min.y)*tanY, halfX=halfZ*aspect;
+      if(mesh.visible && (halfZ<0 || box.max.x<this.zero.x-halfX || box.min.x>this.zero.x+halfX ||
+          box.max.z<this.zero.z-halfZ || box.min.z>this.zero.z+halfZ)) {
+        mesh.visible=false;
+        this.outsideShutter.push(mesh);
+      }
+    }
+    try {
+      this.exposure.render(this.gl,count,fraction=>{
+        this.fall(distanceAt(height,start+fraction*(end-start)),false);
+      });
+    } finally {
+      for(const mesh of this.outsideShutter) mesh.visible=true;
+      this.outsideShutter.length=0;
+    }
   }
   measure(distance:number,rect:Rect):Guide {
     this.place(distance); this.body.visible=true; this.arms.visible=false;this.roadSection!.visible=true;

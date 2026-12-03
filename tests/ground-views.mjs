@@ -25,7 +25,7 @@ export async function checkGroundViews(page) {
         const withArms=rgba.slice();
         const calls=m.gl.info.render.calls;
         let layerDifference=0, grainEnergy=0, pairs=0;
-        if(mm<=300) {
+        if(m.first.layers.mask!==1) {
           // Compare the ordinary city render pixel for pixel with the close road pass.
           m.first.layers.set(0);
           read(m.outside,m.first);
@@ -85,8 +85,8 @@ export async function checkGroundViews(page) {
       if(row.mm>=1100) assert.ok(row.changed>0,'No visible hands before withdrawal');
       if(row.mm<=301) assert.equal(row.changed,0,'Fingertips popped at '+JSON.stringify(row));
       assert.ok(row.contrast>12 && row.near<row.height,'road lost at '+JSON.stringify(row));
+      assert.equal(row.layerDifference,0,'Road pass differs from full city at '+row.mm);
       if(row.mm<=300) {
-        assert.equal(row.layerDifference,0,'Road pass differs from full city at '+row.mm);
         assert.ok(row.calls<=2,'Close view still submits the city');
       }
       if(row.mm<=1) {

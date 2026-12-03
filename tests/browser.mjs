@@ -81,7 +81,8 @@ try {
       if(i===5) await shot('bedroom');
       continue;
     }
-    const delivery=Math.max(t+1,i===1?impact+16:t+1);
+    // Pre-contact inputs may arrive after darkness or even after the bedroom result.
+    const delivery=i===1 ? impact+350 : i===12 ? impact+960 : t+1;
     await step(delivery);
     await press(t);
     await step(delivery+16);assert.equal(await state(),'freeze');

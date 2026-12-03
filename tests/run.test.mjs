@@ -8,6 +8,8 @@ test('0, 0.01, 37, 500, 500.01 mm', () => {
     assert.equal(s.mm, expected); assert.equal(s.near, near);
   }
   assert.equal(score(0, 3), null);
+  assert.equal(score(2.007,3).mm,2007);
+  assert.equal(score(2.007000000001,3).mm,2008);
 });
 test('background time and duplicate pause or resume', () => {
   const c = new Clock(); c.pause(125); c.pause(180); assert.equal(c.at(6000),125);
