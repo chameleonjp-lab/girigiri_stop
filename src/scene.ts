@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
 import { WakeSleeve } from './wake-sleeve';
-import { prepareRoadDetail } from './road-detail';
+import { apronHalfWidth, closeRoadLayer, prepareRoadDetail } from './road-detail';
 
 const smooth = (v: number) => T.MathUtils.smoothstep(v, 0, 1);
 const vec = () => new T.Vector3();
@@ -150,6 +150,7 @@ export class World {
     const sun=new T.DirectionalLight('#fff1dd',2.25);
     const [x,y,z]=course.sun; sun.position.set(x,z,-y).multiplyScalar(65);
     const fill=new T.DirectionalLight('#e4efff',1.2);fill.position.set(-6,4,3);
+    for (const light of [hemi,sun,fill]) light.layers.enable(closeRoadLayer);
     this.outside.add(hemi,sun,fill);
     // Side cameras below the pavement see the material beneath the surveyed road surface.
     this.roadSection=box(this.outside,[.01,250,400],[this.zero.x+.005,this.zero.y-125,this.zero.z],'#393733');
@@ -230,6 +231,7 @@ export class World {
   }
   private firstLens(near=.003) {
     const aspect=this.width/this.heightPx;
+    this.first.layers.set(0);
     this.first.aspect=aspect;
     this.first.near=near;
     this.first.fov=T.MathUtils.radToDeg(2*Math.atan(18/course.lens*Math.max(1,1/aspect)));
@@ -279,6 +281,9 @@ export class World {
     const offset=.00045+(.12-.00045)*smooth(distance/.30);
     const clearance=distance+offset;
     this.firstLens(Math.min(.003,clearance*.22));
+    const halfHeight=clearance*Math.tan(T.MathUtils.degToRad(this.first.fov/2));
+    if (distance<=.3 && halfHeight*Math.max(1,this.first.aspect)<apronHalfWidth)
+      this.first.layers.set(closeRoadLayer);
     this.first.position.set(this.zero.x,this.zero.y+clearance,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
     this.gl.render(this.outside,this.first);

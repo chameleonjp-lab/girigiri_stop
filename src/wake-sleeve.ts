@@ -7,6 +7,14 @@ const end = new T.Vector3(.04, .079, -.45);
 const pole = new T.Vector3(-.75, -.85, -.18);
 const elbowRadius = .068;
 const rings = 48, sides = 32;
+// Turn the fabric back inside at the wrist. Even from the pillow the cuff has
+// thickness, and the opening follows the wrist when the hand tilts.
+const cuffRings = [
+  { along: .0018, scale: .98 },
+  { along: .0018, scale: .85 },
+  { along: -.006, scale: .79 }
+];
+const lastRing = rings + cuffRings.length;
 
 function basis(across: T.Vector3, forward: T.Vector3) {
   const normal = new T.Vector3().crossVectors(across, forward).normalize();
@@ -28,7 +36,7 @@ export class WakeSleeve {
   private readonly tangent = new T.Vector3();
   private readonly across = new T.Vector3();
   private readonly normal = new T.Vector3();
-  private readonly positions = new T.Float32BufferAttribute((rings+1)*(sides+1)*3, 3).setUsage(T.DynamicDrawUsage);
+  private readonly positions = new T.Float32BufferAttribute((lastRing+1)*(sides+1)*3, 3).setUsage(T.DynamicDrawUsage);
 
   constructor(sleeve: T.Object3D, arm: T.Group, hand: T.Group) {
     const joint = (name: string) =>
@@ -40,10 +48,10 @@ export class WakeSleeve {
     const source = sleeve.getObjectByProperty('isMesh',true) as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
     const map = source.material.map!;
     const uv: number[] = [], faces: number[] = [];
-    for (let i=0;i<=rings;i++) {
+    for (let i=0;i<=lastRing;i++) {
       for (let j=0;j<=sides;j++) {
         uv.push((j/sides - map.offset.x)/map.repeat.x, (2*i/rings - map.offset.y)/map.repeat.y);
-        if (i===rings || j===sides) continue;
+        if (i===lastRing || j===sides) continue;
         const a = i*(sides+1)+j, b = a+sides+1;
         faces.push(a, a+1, b, a+1, b+1, b);
       }
@@ -77,14 +85,16 @@ export class WakeSleeve {
     arm.position.copy(this.handAnchor).applyQuaternion(arm.quaternion).negate().add(this.wrist);
 
     const total = upperLength + foreLength;
-    for (let i=0;i<=rings;i++) {
-      const u = i/rings, s = total*u;
+    for (let i=0;i<=lastRing;i++) {
+      const u = Math.min(i,rings)/rings, s = total*u;
       const corner = T.MathUtils.clamp((s-upperLength+elbowRadius)/(2*elbowRadius),0,1);
       if (s < upperLength-elbowRadius) this.center.copy(shoulder).addScaledVector(this.upper,s);
       else if (s > upperLength+elbowRadius) this.center.copy(this.wrist).addScaledVector(this.fore,s-total);
       else this.center.copy(this.elbow).addScaledVector(this.upper,-elbowRadius*(1-corner)**2)
         .addScaledVector(this.fore,elbowRadius*corner**2);
       this.tangent.lerpVectors(this.upper,this.fore,corner).normalize();
+      const lip = cuffRings[i-rings-1];
+      if (lip) this.center.addScaledVector(this.tangent,lip.along);
       this.normal.set(1,0,0).cross(this.tangent).normalize().negate();
       this.across.crossVectors(this.normal,this.tangent).normalize();
       // Rounded upper arm, fuller forearm near the elbow, fitted ribbed cuff.
@@ -93,8 +103,9 @@ export class WakeSleeve {
         + (u>.90 ? .0012*Math.cos(120*u) : 0);
       for (let j=0;j<=sides;j++) {
         const angle = j/sides*2*Math.PI;
-        const x = radius*Math.cos(angle);
-        const y = radius*(.91-.21*u)*Math.sin(angle);
+        const cuffRadius = radius*(lip?.scale ?? 1);
+        const x = cuffRadius*Math.cos(angle);
+        const y = cuffRadius*(.91-.21*u)*Math.sin(angle);
         this.positions.setXYZ(i*(sides+1)+j,
           this.center.x+x*this.across.x+y*this.normal.x,
           this.center.y+x*this.across.y+y*this.normal.y,
@@ -104,7 +115,7 @@ export class WakeSleeve {
     this.positions.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
     const normals = this.mesh.geometry.getAttribute('normal');
-    for (let i=0;i<=rings;i++) {
+    for (let i=0;i<=lastRing;i++) {
       const a = i*(sides+1), b = a+sides;
       this.normal.fromBufferAttribute(normals,a).add(this.across.fromBufferAttribute(normals,b)).normalize();
       normals.setXYZ(a,this.normal.x,this.normal.y,this.normal.z);

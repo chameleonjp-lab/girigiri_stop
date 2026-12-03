@@ -30,6 +30,8 @@ try {
   const info=async()=>page.evaluate(()=>({H:model.height,now:performance.now(),gap:model.forehead.y,
     initialMeshes:model.gl.info.memory.geometries, textures:model.gl.info.memory.textures}));
   await page.goto(url);await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+  assert.equal(await page.title(),'ギリギリストップ');
+  assert.equal(await page.locator('#home h1').innerText(),'ギリギリストップ');
   const initial=await info();console.log('Course',initial);await shot('roof');
   // First visit, blocked required asset and successful reload.
   await page.route('**/models/arms.glb',route=>route.abort());

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Render the production model as a white silhouette on black. The expected
 // endpoint comes from visible pixels, independently of the guide calculation.
 export async function checkGroundViews(page) {
-  for (const [w,h] of [[402,700],[700,402]]) {
+  for (const [w,h] of [[402,700],[700,402],[874,402]]) {
     await page.setViewportSize({width:w,height:h});
     const result=await page.evaluate(({w,h})=>{
       const m=window.model,T=window.THREE;
@@ -23,6 +23,20 @@ export async function checkGroundViews(page) {
         const arms=m.arms.visible;
         read(m.outside,m.first);
         const withArms=rgba.slice();
+        const calls=m.gl.info.render.calls;
+        let layerDifference=0, grainEnergy=0, pairs=0;
+        if(mm<=300) {
+          // Compare the ordinary city render pixel for pixel with the close road pass.
+          m.first.layers.set(0);
+          read(m.outside,m.first);
+          for(let i=0;i<rgba.length;i++) if(withArms[i]!==rgba[i]) layerDifference++;
+          const stride=4;
+          for(let y=Math.floor(h*.3);y<h*.7;y+=2) for(let x=Math.floor(w*.2);x<w*.8;x+=2) {
+            const index=(y*w+x)*4, v=rgba[index];
+            grainEnergy+=(v-rgba[index+stride*4])**2+(v-rgba[index+stride*w*4])**2;
+            pairs+=2;
+          }
+        }
         m.arms.visible=false;
         read(m.outside,m.first);
         let changed=0,min=255,max=0;
@@ -30,7 +44,7 @@ export async function checkGroundViews(page) {
           if(withArms[i]!==rgba[i]||withArms[i+1]!==rgba[i+1]||withArms[i+2]!==rgba[i+2]) changed++;
           min=Math.min(min,rgba[i]);max=Math.max(max,rgba[i]);
         }
-        close.push({mm,arms,changed,contrast:max-min,height:m.first.position.y-m.zero.y,near:m.first.near});
+        close.push({mm,arms,changed,calls,layerDifference,grain:Math.sqrt(grainEnergy/(pairs||1)),contrast:max-min,height:m.first.position.y-m.zero.y,near:m.first.near});
       }
       const sides=[];
       for(const mm of [1,37,108,300,500,920]) {
@@ -71,7 +85,14 @@ export async function checkGroundViews(page) {
       if(row.mm>=1100) assert.ok(row.changed>0,'No visible hands before withdrawal');
       if(row.mm<=301) assert.equal(row.changed,0,'Fingertips popped at '+JSON.stringify(row));
       assert.ok(row.contrast>12 && row.near<row.height,'road lost at '+JSON.stringify(row));
-      if(row.mm<=1) assert.ok(row.height<=.002);
+      if(row.mm<=300) {
+        assert.equal(row.layerDifference,0,'Road pass differs from full city at '+row.mm);
+        assert.ok(row.calls<=2,'Close view still submits the city');
+      }
+      if(row.mm<=1) {
+        assert.ok(row.height<=.002);
+        assert.ok(row.grain>5,'Fine paint structure is blurred at '+JSON.stringify(row));
+      }
     }
     for(const row of result.sides) {
       assert.ok(row.error<=2,'forehead silhouette is off the ruler '+JSON.stringify(row));
