@@ -19,11 +19,10 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 .action{margin-top:14px;min-height:49px;background:#ffdc76;color:#1f231d;border-radius:5px;min-width:168px;padding:10px 24px;font-size:16px;font-weight:800;letter-spacing:.04em;box-shadow:0 3px 15px #0003}
 .action span{margin-left:1em}.action:disabled{opacity:.65;cursor:progress}
 #hint{display:none;position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;font-weight:bold;letter-spacing:.08em;background:#172024b8;border-radius:4px;padding:8px 15px}
-#cross{display:none;position:absolute;left:50%;top:50%;width:6px;height:6px;border:1px solid white;border-radius:100%;box-shadow:0 0 2px #222;transform:translate(-50%,-50%);pointer-events:none}
 #inset{display:none;position:absolute;border:1px solid #ffdb75;pointer-events:none}
 #inset span{display:block;width:fit-content;background:#1d282cb8;color:white;font-size:11px;padding:2px 6px}
 #guides i,#bracket,#scale,#zero{position:absolute}#guides i{height:1px;background:#ffda63;box-shadow:0 0 2px #141414}
-#bracket{width:4px;border-right:2px solid #ffda63;background:repeating-linear-gradient(to bottom,#ffda63 0 1px,transparent 1px 7px)}
+#bracket{width:4px;border-right:2px solid #ffda63;background:repeating-linear-gradient(to top,#ffda63 0 1px,transparent 1px var(--tick))}
 #scale,#zero{font:700 clamp(12px,2.5vw,16px)/1.2 ui-monospace,monospace;background:#172024e0;color:#ffdf83;border-radius:2px;padding:2px 5px;white-space:nowrap}
 #result{background:#142024ed;border-top:1px solid #b7c4b74f;left:0;bottom:0;width:100%;padding:12px max(22px,calc((100% - 800px)/2),env(safe-area-inset-right)) max(15px,env(safe-area-inset-bottom)) max(22px,calc((100% - 800px)/2),env(safe-area-inset-left));display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
 #result h2{grid-column:1;font-size:clamp(25px,5vw,38px);letter-spacing:-.035em;line-height:1.25;font-variant-numeric:tabular-nums}
@@ -32,7 +31,6 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 #black{opacity:0;background:#07080c}
 #paused{position:absolute;inset:0;display:grid;place-items:center;background:#131b20e6;z-index:4;text-align:center}
 body:is([data-view=intro],[data-view=fall],[data-view=replay]) #hint{display:block}
-body[data-view=fall] #cross{display:block}
 body:is([data-view=fall],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
 body[data-view=replay] #inset{display:block}
 body:not([data-view=home]):not([data-view=loading]) #sound{display:none}

@@ -60,7 +60,12 @@ function drawGuides(g:Guide, label:string) {
   };
   rule('upper',g.top,g.x);rule('lower',g.base,g.groundX);
   const b=el('bracket');b.style.left=x+'px';b.style.top=g.top+'px';b.style.height=Math.max(1,g.base-g.top)+'px';
-  el('scale').style.left=x+7+'px';el('scale').style.top=g.top-17+'px';el('scale').textContent=label;
+  // Pick the smallest 1/2/5 division whose ticks remain legible at this zoom.
+  const minMeters=9/g.pixelsPerMeter;
+  const decade=10**Math.floor(Math.log10(minMeters));
+  const step=([1,2,5,10].find(n=>n*decade>=minMeters) ?? 10)*decade;
+  b.style.setProperty('--tick',step*g.pixelsPerMeter+'px');
+  el('scale').style.left=x+7+'px';el('scale').style.top=g.top-22+'px';el('scale').textContent=label;
   el('zero').style.left=x+7+'px';el('zero').style.top=g.base+1+'px';
 }
 function render(now:number) {
@@ -108,10 +113,10 @@ function render(now:number) {
   wakeAt??=now;
   const t=(now-wakeAt)/1000;
   view('wake','寝室');wind.silence();
-  if(t<.18) {el('black').style.opacity=String(Math.min(1,t/.1));return true;}
-  world.wake(Math.min(1,(t-.18)/1.15));
-  el('black').style.opacity=String(Math.max(0,1-(t-.18)/.4));
-  if(t<1.45) return true;
+  if(t<.14) {el('black').style.opacity=String(Math.min(1,t/.09));return true;}
+  world.wake(Math.max(0,Math.min(1,(t-.25)/.34)));
+  el('black').style.opacity=String(Math.max(0,1-(t-.14)/.12));
+  if(t<.94) return true;
   if(el('result').hidden) showResult(false);
   return false;
 }

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
+import { prepareRoadDetail } from './road-detail';
 
 const smooth = (v: number) => T.MathUtils.smoothstep(v, 0, 1);
 const vec = () => new T.Vector3();
@@ -20,7 +21,7 @@ function capsule(parent:T.Object3D, radius:number, length:number, x:number,y:num
   const m = new T.Mesh(new T.CapsuleGeometry(radius,length,5,15),new T.MeshStandardMaterial({color}));
   m.position.set(x,y,z); parent.add(m); return m;
 }
-export type Guide = {top:number; base:number; x:number; groundX:number};
+export type Guide = {top:number; base:number; x:number; groundX:number; pixelsPerMeter:number};
 export type Rect = {x:number;y:number;w:number;h:number};
 
 export class World {
@@ -60,6 +61,7 @@ export class World {
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const [street,player,sleeves,left,right]=await Promise.all(
       ['street','player','arms','hand_L','hand_R'].map(n=>loader.loadAsync('./models/'+n+'.glb')));
+    await prepareRoadDetail(street.scene);
     this.outside.add(street.scene,this.figure);
     required(street.scene,'ROAD_ZERO').getWorldPosition(this.zero);
     this.figure.add(this.body,this.arms);
@@ -215,6 +217,7 @@ export class World {
   private firstLens() {
     const aspect=this.width/this.heightPx;
     this.first.aspect=aspect;
+    this.first.near=.003;
     this.first.fov=T.MathUtils.radToDeg(2*Math.atan(18/course.lens*Math.max(1,1/aspect)));
     this.first.updateProjectionMatrix();
   }
@@ -248,8 +251,14 @@ export class World {
   }
   fall(distance:number, hideArms:boolean) {
     this.place(distance); this.viewport(); this.firstLens();this.rail.rotation.x=-1.45;
-    this.body.visible=false;this.arms.visible=!hideArms;this.reach(true);this.roadSection!.visible=false;
-    this.first.position.set(this.zero.x,this.zero.y+distance+.12,this.zero.z);
+    this.body.visible=false;this.arms.visible=!hideArms && distance>.3;this.reach(true);this.roadSection!.visible=false;
+    // Move continuously from eye height to the forehead camera near contact.
+    // At zero a sub-millimetre clearance keeps the surveyed road in front of the lens.
+    const offset=.00045+(.12-.00045)*smooth(distance/.65);
+    const clearance=distance+offset;
+    this.first.near=Math.min(.003,clearance*.22);
+    this.first.updateProjectionMatrix();
+    this.first.position.set(this.zero.x,this.zero.y+clearance,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
     this.gl.render(this.outside,this.first);
   }
@@ -257,18 +266,21 @@ export class World {
     this.place(distance); this.body.visible=true; this.arms.visible=false;this.roadSection!.visible=true;
     this.viewport(rect);
     const a=rect.w/rect.h;
-    const span=Math.max(.205,distance*1.24+Math.min(.85,.065+distance*.18),.195/a);
-    const center=distance*.5+Math.min(.19,.028+distance*.055);
+    // One common close-up scale preserves head size when comparing small gaps.
+    const span=Math.max(.60,.34/a,distance*1.22+.22);
+    const center=this.zero.y+distance*.5+.078;
     const cam=this.side;
     cam.top=span/2;cam.bottom=-span/2;cam.left=-span*a/2;cam.right=span*a/2;
     cam.near=.005;cam.far=23;
-    cam.position.set(-2.15,center+.092,.005);cam.up.set(0,1,0);cam.lookAt(0,center,0);
+    cam.position.set(this.zero.x-2.15,center,this.zero.z);cam.up.set(0,1,0);
+    cam.lookAt(this.zero.x,center,this.zero.z);
     cam.updateProjectionMatrix();
     this.gl.render(this.outside,cam);
-    const top=point.copy(this.zero);top.y+=distance;top.project(cam);
+    const top=this.figure.localToWorld(point.copy(this.forehead)).project(cam);
     const headX=rect.x+(top.x+1)*rect.w/2, headY=rect.y+(1-top.y)*rect.h/2;
     const ground=point.copy(this.zero).project(cam);
-    return {x:headX,top:headY,base:rect.y+(1-ground.y)*rect.h/2,groundX:rect.x+(ground.x+1)*rect.w/2};
+    return {x:headX,top:headY,base:rect.y+(1-ground.y)*rect.h/2,
+      groundX:rect.x+(ground.x+1)*rect.w/2,pixelsPerMeter:rect.h/span};
   }
   private makeRoom() {
     const room=new T.Scene(); room.background=new T.Color('#171923');
@@ -295,14 +307,14 @@ export class World {
   }
   wake(progress:number) {
     if(!this.bedroom) this.makeRoom();
-    const t=smooth(progress);
+    const t=1-(1-progress)**3;
     this.viewport();
     if(this.arms.parent!==this.overlayArm) this.overlayArm!.add(this.arms);
     this.arms.visible=true;
-    this.reach(false);this.hands(.4*(1-t));
-    this.arms.rotation.set(1.16+.15*t,-.35,-.53);
+    this.reach(false);this.hands(.54*(1-t));
+    this.arms.rotation.set(.82+.98*t,-.32+.14*t,-.47+.15*t);
     const wrist=point.fromArray(course.mounts.L.position).applyQuaternion(this.arms.quaternion);
-    this.arms.position.set(-.057,-.33+.25*t,-.28-.04*t).sub(wrist);
+    this.arms.position.set(-.034+.06*t,-.060+.12*t,-.10-.44*t).sub(wrist);
     const other=required(this.arms,'ARM_R');other.visible=false;
     this.roomCam.aspect=this.width/this.heightPx;this.roomCam.updateProjectionMatrix();
     this.roomCam.position.set(0,0,.19);this.roomCam.lookAt(0,-.04,-2);
