@@ -31,7 +31,7 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 #black{opacity:0;background:#07080c}
 #paused{position:absolute;inset:0;display:grid;place-items:center;background:#131b20e6;z-index:4;text-align:center}
 body:is([data-view=intro],[data-view=fall],[data-view=replay]) #hint{display:block}
-body:is([data-view=fall],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
+body:is([data-view=fall],[data-view=contact],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
 body[data-view=replay] #inset{display:block}
 body:not([data-view=home]):not([data-view=loading]) #sound{display:none}
 body[data-view=wake] #top{display:none}

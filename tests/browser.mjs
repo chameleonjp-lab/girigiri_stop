@@ -75,9 +75,11 @@ try {
       assert.equal(await page.evaluate(()=>model.arms.visible),false);
       if(i===5) await shot('contact');
       await press(impact+.000001);
-      await step(impact+181);await step(impact+521);assert.equal(await state(),'wake');
+      await step(impact+150);assert.equal(await state(),'contact');
+      if(i===5) await shot('contact-hold');
+      await step(impact+481);await step(impact+821);assert.equal(await state(),'wake');
       assert.equal(await has('#again'),false);
-      await step(impact+1800);assert.equal(await has('#again'),true);
+      await step(impact+2100);assert.equal(await has('#again'),true);
       if(i===5) await shot('bedroom');
       continue;
     }

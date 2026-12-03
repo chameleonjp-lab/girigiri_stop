@@ -1,4 +1,4 @@
-import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest } from './run';
+import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
 
@@ -6,7 +6,7 @@ function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getE
 const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
 const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
-let lastFallFrame:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
+let saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
@@ -25,7 +25,7 @@ function begin() {
   if(!ready || clock.pausedAt!==null) return;
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
   run=new Run(world.height,clock.at(performance.now()));
-  frozenAt=lastFallFrame=null;saved=storageFailed=false;
+  frozenAt=null;saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
 }
@@ -103,22 +103,22 @@ function render(now:number) {
   }
   const elapsed=(now-run.release)/1000;
   const sinceImpact=(now-run.impact)/1000;
-  const exposure=Math.min(1/120, Math.max(0,(now-(lastFallFrame ?? now-1000/60))/2000));
-  lastFallFrame=now;
   if(sinceImpact<0) {
     view('fall','落下中','タップで止める');
-    world.fallFrame(run.height,elapsed,exposure);
+    world.fall(distanceAt(run.height,elapsed),false);
     wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
   }
-  const t=sinceImpact;
-  view('wake','寝室');wind.silence();
-  if(t<.14) {
-    // Only the part of this shutter interval before contact contains road.
-    if(exposure>t) world.fallFrame(run.height,(run.impact-run.release)/1000,exposure-t);
-    el('black').style.opacity=String(exposure>t ? t/exposure : 1);
+  // The first frame at or after contact is the lens on the road. Hold it so the
+  // crash itself is seen, then cut to black and the bedroom.
+  if(sinceImpact<contactHold) {
+    view('contact','接地');wind.silence();
+    world.fall(0,false);el('black').style.opacity='0';
     return true;
   }
+  const t=sinceImpact-contactHold;
+  view('wake','寝室');
+  if(t<.14) {el('black').style.opacity='1';return true;}
   world.wake(Math.max(0,Math.min(1,(t-.26)/(.34/3))));
   el('black').style.opacity=String(Math.max(0,1-(t-.14)/.12));
   if(t<.94) return true;

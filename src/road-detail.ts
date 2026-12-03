@@ -31,21 +31,17 @@ export async function prepareRoadDetail(street: T.Object3D, gap: {value:number})
     shader.fragmentShader = 'uniform sampler2D paintGrain;\nuniform float foreheadGap;\nvarying vec2 surveyPoint;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
+       // The same paint is present at every height. Grains smaller than a pixel
+       // average away in the mipmaps and resolve as the lens approaches.
        float relief = texture2D(paintGrain, vMapUv * 62.5).r - 0.5;
-       float closeView = 1.0 - smoothstep(0.035, 0.16, cameraPosition.y);
        float fine = texture2D(paintGrain, vMapUv * 210.0 + vec2(.31,.68)).r - 0.5;
-       // The scanned colour stays in place. Sub-pixel grains average away in the
-       // mipmap and resolve as the same patch of paint fills the screen.
-       float pores = 0.0;
-       if (foreheadGap < .025) {
-         vec2 pigment = mat2(.8,.6,-.6,.8) * surveyPoint;
-         float coarse = texture2D(paintGrain, pigment / .00068 + vec2(.23,.47)).r - .5;
-         float finePores = texture2D(paintGrain, surveyPoint / .00019 + vec2(.69,.18)).r - .5;
-         pores = (coarse * .86 + finePores * .62) * (1.0-smoothstep(.003,.025,foreheadGap));
-       }
+       vec2 pigment = mat2(.8,.6,-.6,.8) * surveyPoint;
+       float coarse = texture2D(paintGrain, pigment / .00068 + vec2(.23,.47)).r - .5;
+       float finePores = texture2D(paintGrain, surveyPoint / .00019 + vec2(.69,.18)).r - .5;
+       float pores = coarse * .86 + finePores * .62;
        float cover = 1.0 - smoothstep(0.0, 0.12, length(surveyPoint));
        float shadow = cover * (1.0 - smoothstep(0.0, 0.20, foreheadGap));
-       diffuseColor.rgb *= (1.0 + (relief + .48 * fine) * closeView * 1.35 + pores) * (1.0 - .70 * shadow);`
+       diffuseColor.rgb *= (1.0 + (relief + .48 * fine) * 1.35 + pores) * (1.0 - .70 * shadow);`
     );
   };
   // Sample unpainted asphalt from the survey photo for the vertical cut under

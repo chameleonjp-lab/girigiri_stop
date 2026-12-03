@@ -2,8 +2,6 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
-import { FallExposure } from './fall-exposure';
-import { distanceAt, gravity } from './run';
 import { WakeSleeve } from './wake-sleeve';
 import { apronHalfWidth, closeRoadLayer, prepareRoadDetail } from './road-detail';
 
@@ -24,14 +22,15 @@ function capsule(parent:T.Object3D, radius:number, length:number, x:number,y:num
   const m = new T.Mesh(new T.CapsuleGeometry(radius,length,5,15),new T.MeshStandardMaterial({color}));
   m.position.set(x,y,z); parent.add(m); return m;
 }
+// The first-person lens sits on the forehead skin. Its glass is this far above
+// the measured point, so the frame at contact still shows the road instead of
+// the inside of the lens. The same offset applies at every height.
+export const lensHeight = .00045;
 export type Guide = {top:number; base:number; x:number; groundX:number; pixelsPerMeter:number};
 export type Rect = {x:number;y:number;w:number;h:number};
 
 export class World {
   readonly gl: T.WebGLRenderer;
-  private readonly exposure: FallExposure;
-  private readonly streetBounds: {mesh:T.Mesh; box:T.Box3}[] = [];
-  private readonly outsideShutter: T.Mesh[] = [];
   readonly outside=new T.Scene();
   readonly first=new T.PerspectiveCamera(55,1,.003,500);
   readonly side=new T.OrthographicCamera();
@@ -62,7 +61,6 @@ export class World {
   private lastHand=-1;
   constructor(canvas:HTMLCanvasElement) {
     this.gl=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-    this.exposure=new FallExposure(this.gl);
     this.gl.toneMapping=T.ACESFilmicToneMapping;
     this.gl.toneMappingExposure=1.02;
     this.outside.background=new T.Color('#b9cddd');
@@ -75,13 +73,6 @@ export class World {
       ['street','player','arms','hand_L','hand_R'].map(n=>loader.loadAsync('./models/'+n+'.glb')));
     const sectionMap=await prepareRoadDetail(street.scene,this.groundGap);
     this.outside.add(street.scene,this.figure);
-    street.scene.updateMatrixWorld(true);
-    street.scene.traverse(node=>{
-      if(!(node instanceof T.Mesh)) return;
-      node.geometry.computeBoundingBox();
-      const box=node.geometry.boundingBox!.clone().applyMatrix4(node.matrixWorld);
-      this.streetBounds.push({mesh:node,box});
-    });
     required(street.scene,'ROAD_ZERO').getWorldPosition(this.zero);
     this.figure.add(this.body,this.arms);
     this.body.add(player.scene);
@@ -183,7 +174,7 @@ export class World {
     box(this.rail,[2.9,.022,.024],[0,.44,0],'#6f787d',.36);
     this.resize(); this.wake(0); this.intro(.52); this.fall(this.height,false);
     this.measure(.037,{x:0,y:0,w:this.width,h:this.heightPx});
-    this.fallFrame(this.height,Math.sqrt(2*this.height/gravity),1/120);
+    this.fall(0,false);
     this.gl.getContext().finish(); // uploads and the first stop render are complete before Start
     const start=performance.now();
     this.fall(12,false);this.gl.getContext().finish();
@@ -270,7 +261,9 @@ export class World {
     this.roadSection!.visible=false;this.reach(false);
     this.rail.rotation.x=-tip*1.45;
     const h=this.standHeight;
-    this.first.position.set(0,h+1.76-.38*reach-1.26*tip,.92-.27*reach-.65*tip);
+    // At the release the eye ends exactly where the falling lens starts.
+    const lens=this.forehead.y+lensHeight;
+    this.first.position.set(0,h+1.76-.38*reach-(1.38-lens)*tip,.92-.27*reach-.65*tip);
     this.first.up.set(0,1,-tip*.001);
     this.first.lookAt(0,h-4.5-1.2*reach-2*tip,-1.5*(1-tip));
     this.place(this.height); this.hands(reach*(1-tip));
@@ -285,60 +278,21 @@ export class World {
     this.figure.position.z+=.83*(1-reach);
     this.gl.render(this.outside,this.first);
   }
-  private cameraClearance(distance:number) {
-    return distance+.00045+(.12-.00045)*smooth(distance/.30);
-  }
-  fall(distance:number, hideArms:boolean) {
+  // One camera, fixed to the forehead and looking straight down, falls with the
+  // body. The picture depends only on the game distance: no image, texture or
+  // camera offset is swapped in as the road comes closer.
+  fall(distance:number, _hideArms=false) {
     this.place(distance); this.viewport(); this.rail.rotation.x=-1.45;
-    this.body.visible=false;this.arms.visible=!hideArms && distance>.3;this.reach(true);this.roadSection!.visible=false;
-    // Let the fingertips slide out of view before the 300 mm cutoff.
-    const withdraw=.20*(1-smooth((distance-.30)/.70));
-    this.sleeveRoots[0].position.x=-withdraw;
-    this.sleeveRoots[1].position.x=withdraw;
-    // Move continuously from eye height to the forehead camera near contact.
-    // At zero a sub-millimetre clearance keeps the surveyed road in front of the lens.
-    const clearance=this.cameraClearance(distance);
-    this.firstLens(Math.min(.003,clearance*.22));
-    const halfHeight=clearance*Math.tan(T.MathUtils.degToRad(this.first.fov/2));
+    // The hands and sleeves are all higher than the forehead, behind this lens.
+    this.body.visible=false;this.arms.visible=false;this.reach(true);this.roadSection!.visible=false;
+    const height=distance+lensHeight;
+    this.firstLens(Math.min(.003,height*.22));
+    const halfHeight=height*Math.tan(T.MathUtils.degToRad(this.first.fov/2));
     if (halfHeight*Math.max(1,this.first.aspect)<apronHalfWidth)
       this.first.layers.set(closeRoadLayer);
-    this.first.position.set(this.zero.x,this.zero.y+clearance,this.zero.z);
+    this.first.position.set(this.zero.x,this.zero.y+height,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
     this.gl.render(this.outside,this.first);
-  }
-  fallFrame(height:number, end:number, duration:number) {
-    const distance=distanceAt(height,end);
-    if(distance>=10 || duration<=0) {
-      this.fall(distance,false);
-      return;
-    }
-    const start=Math.max(0,end-duration);
-    const travel=distanceAt(height,start)-distance;
-    // Distant features move little. More samples resolve the paint when it
-    // rapidly fills the view. A long stall never creates an unbounded exposure.
-    const count=Math.min(12,Math.max(2,Math.ceil(8*travel/Math.max(.025,distance))));
-    // The downward camera approaches a fixed point. Every later view in this
-    // shutter fits inside the first view's cone. Use tight static mesh bounds
-    // once per frame; elongated city meshes have much looser bounding spheres.
-    const y=this.zero.y+this.cameraClearance(distanceAt(height,start));
-    const aspect=this.width/this.heightPx;
-    const tanY=18/course.lens*Math.max(1,1/aspect);
-    for(const {mesh,box} of this.streetBounds) {
-      const halfZ=(y-box.min.y)*tanY, halfX=halfZ*aspect;
-      if(mesh.visible && (halfZ<0 || box.max.x<this.zero.x-halfX || box.min.x>this.zero.x+halfX ||
-          box.max.z<this.zero.z-halfZ || box.min.z>this.zero.z+halfZ)) {
-        mesh.visible=false;
-        this.outsideShutter.push(mesh);
-      }
-    }
-    try {
-      this.exposure.render(this.gl,count,fraction=>{
-        this.fall(distanceAt(height,start+fraction*(end-start)),false);
-      });
-    } finally {
-      for(const mesh of this.outsideShutter) mesh.visible=true;
-      this.outsideShutter.length=0;
-    }
   }
   measure(distance:number,rect:Rect):Guide {
     this.place(distance); this.body.visible=true; this.arms.visible=false;this.roadSection!.visible=true;

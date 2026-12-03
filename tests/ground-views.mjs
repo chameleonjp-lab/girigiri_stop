@@ -21,6 +21,8 @@ export async function checkGroundViews(page) {
       for(const mm of [1100,650,301,300.01,300,299.99,108,37,1,0]) {
         m.fall(mm/1000,false);
         const arms=m.arms.visible;
+        // Force the hands on: they must still leave no pixel in the forehead view.
+        m.arms.visible=true;
         read(m.outside,m.first);
         const withArms=rgba.slice();
         const calls=m.gl.info.render.calls;
@@ -81,16 +83,16 @@ export async function checkGroundViews(page) {
       return {close,sides,wake,restored};
     },{w,h});
     for(const row of result.close) {
-      assert.equal(row.arms,row.mm>300,'arm visibility at '+row.mm);
-      if(row.mm>=1100) assert.ok(row.changed>0,'No visible hands before withdrawal');
-      if(row.mm<=301) assert.equal(row.changed,0,'Fingertips popped at '+JSON.stringify(row));
+      // The lens is on the forehead, the lowest point of the body. Hands are behind it.
+      assert.equal(row.arms,false,'arm visibility at '+row.mm);
+      assert.equal(row.changed,0,'Hands in front of the forehead lens at '+JSON.stringify(row));
+      assert.ok(Math.abs(row.height-row.mm/1000-.00045)<1e-9,'lens is not on the forehead at '+row.mm);
       assert.ok(row.contrast>12 && row.near<row.height,'road lost at '+JSON.stringify(row));
       assert.equal(row.layerDifference,0,'Road pass differs from full city at '+row.mm);
       if(row.mm<=300) {
         assert.ok(row.calls<=2,'Close view still submits the city');
       }
       if(row.mm<=1) {
-        assert.ok(row.height<=.002);
         assert.ok(row.grain>5,'Fine paint structure is blurred at '+JSON.stringify(row));
       }
     }
