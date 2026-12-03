@@ -21,11 +21,12 @@ export async function checkGroundViews(page) {
       for(const mm of [1100,650,301,300.01,300,299.99,108,37,1,0]) {
         m.fall(mm/1000,false);
         const arms=m.arms.visible;
+        read(m.outside,m.first);
+        const calls=m.gl.info.render.calls;
         // Force the hands on: they must still leave no pixel in the forehead view.
         m.arms.visible=true;
         read(m.outside,m.first);
         const withArms=rgba.slice();
-        const calls=m.gl.info.render.calls;
         let layerDifference=0, grainEnergy=0, pairs=0;
         if(m.first.layers.mask!==1) {
           // Compare the ordinary city render pixel for pixel with the close road pass.
