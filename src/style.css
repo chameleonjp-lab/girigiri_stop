@@ -13,7 +13,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 #sound{margin-left:auto;background:#162126be;border:1px solid #ffffff58;border-radius:20px;color:#fff;padding:7px 14px;font-size:12px}
 .panel{position:absolute;left:max(24px,calc((100% - 850px)/2),env(safe-area-inset-left));bottom:max(26px,env(safe-area-inset-bottom));width:min(410px,calc(100% - 48px));text-shadow:0 2px 8px #0b101582}
 h1,h2,p{margin:0}
-h1{font-size:clamp(44px,10vw,76px);font-weight:900;letter-spacing:-.085em;line-height:1.16}h1 span{color:#ffdb75}
+h1{font-size:clamp(28px,9.4vw,54px);font-weight:900;letter-spacing:-.085em;line-height:1.16}h1 span{color:#ffdb75}
 p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;line-height:1.6}
 .best{color:#e4ebee;font-variant-numeric:tabular-nums}.best:empty,#issue:empty{display:none}
 .action{margin-top:14px;min-height:49px;background:#ffdc76;color:#1f231d;border-radius:5px;min-width:168px;padding:10px 24px;font-size:16px;font-weight:800;letter-spacing:.04em;box-shadow:0 3px 15px #0003}

@@ -1,4 +1,4 @@
-import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest } from './run';
+import { Run, Clock, eventTime, introMs, keepBest, readBest } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
 
@@ -74,7 +74,7 @@ function drawGuides(g:Guide, label:string) {
 function render(now:number) {
   if(!run) { if(dirty) world.intro(0); return false; }
   const hadContactFrame=run.contactSeen!==null;
-  run.frame(now,now>=run.impact && !!scheduling?.isInputPending());
+  run.frame(now,hadContactFrame && !!scheduling?.isInputPending());
   const stop=run.stop;
   if(stop) {
     if(frozenAt===null) {
@@ -87,7 +87,7 @@ function render(now:number) {
     const lookback=Math.min(1,stop.time), duration=lookback*4;
     if(stop.near && elapsed<duration+.52) {
       view('replay','スロー再生','停止直前　× 0.25');
-      const d=elapsed>=duration?stop.distance:distanceAt(run.height,stop.time-lookback+elapsed/4);
+      const d=elapsed>=duration?stop.distance:run.replayDistance(stop.time-lookback+elapsed/4);
       world.fall(d,true);
       const w=world.width,h=world.heightPx,k=Math.min(1,Math.max(0,(elapsed-duration)/.52));
       const inset:Rect={x:(w*.61-9)*(1-k),y:Math.max(52,h*.10)*(1-k),w:w*(.37+.63*k),h:h*(.29+.71*k)};
@@ -105,19 +105,18 @@ function render(now:number) {
     world.intro((now-run.release+introMs)/introMs);return true;
   }
   if(!run.failed) {
-    const t=(now-run.release)/1000;
     view('fall','落下中','タップで止める');
-    const distance=distanceAt(run.height,t);
+    const distance=run.distance;
     // Leave the contact image on screen while queued native input is being delivered.
     if(!hadContactFrame || dirty) world.fall(distance,false);
-    if(now>=run.impact) wind.silence();else wind.level(.15+1.55*(1-distance/run.height));
+    if(run.contactSeen!==null) wind.silence();else wind.level(.15+1.55*(1-distance/run.height));
     return true;
   }
   wakeAt??=now;
   const t=(now-wakeAt)/1000;
   view('wake','寝室');wind.silence();
   if(t<.14) {el('black').style.opacity=String(Math.min(1,t/.09));return true;}
-  world.wake(Math.max(0,Math.min(1,(t-.25)/.34)));
+  world.wake(Math.max(0,Math.min(1,(t-.26)/(.34/3))));
   el('black').style.opacity=String(Math.max(0,1-(t-.14)/.12));
   if(t<.94) return true;
   if(el('result').hidden) showResult(false);
