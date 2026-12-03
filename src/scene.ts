@@ -2,6 +2,8 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
+import { FallExposure } from './fall-exposure';
+import { distanceAt, gravity } from './run';
 import { WakeSleeve } from './wake-sleeve';
 import { apronHalfWidth, closeRoadLayer, prepareRoadDetail } from './road-detail';
 
@@ -27,6 +29,7 @@ export type Rect = {x:number;y:number;w:number;h:number};
 
 export class World {
   readonly gl: T.WebGLRenderer;
+  private readonly exposure: FallExposure;
   readonly outside=new T.Scene();
   readonly first=new T.PerspectiveCamera(55,1,.003,500);
   readonly side=new T.OrthographicCamera();
@@ -57,6 +60,7 @@ export class World {
   private lastHand=-1;
   constructor(canvas:HTMLCanvasElement) {
     this.gl=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+    this.exposure=new FallExposure(this.gl);
     this.gl.toneMapping=T.ACESFilmicToneMapping;
     this.gl.toneMappingExposure=1.02;
     this.outside.background=new T.Color('#b9cddd');
@@ -168,6 +172,7 @@ export class World {
     box(this.rail,[2.9,.022,.024],[0,.44,0],'#6f787d',.36);
     this.resize(); this.wake(0); this.intro(.52); this.fall(this.height,false);
     this.measure(.037,{x:0,y:0,w:this.width,h:this.heightPx});
+    this.fallFrame(this.height,Math.sqrt(2*this.height/gravity),1/120);
     this.gl.getContext().finish(); // uploads and the first stop render are complete before Start
     const start=performance.now();
     this.fall(12,false);this.gl.getContext().finish();
@@ -287,6 +292,21 @@ export class World {
     this.first.position.set(this.zero.x,this.zero.y+clearance,this.zero.z);
     this.first.up.set(0,0,-1); this.first.lookAt(this.zero);
     this.gl.render(this.outside,this.first);
+  }
+  fallFrame(height:number, end:number, duration:number) {
+    const distance=distanceAt(height,end);
+    if(distance>=10 || duration<=0) {
+      this.fall(distance,false);
+      return;
+    }
+    const start=Math.max(0,end-duration);
+    const travel=distanceAt(height,start)-distance;
+    // Distant features move little. More samples resolve the paint when it
+    // rapidly fills the view. A long stall never creates an unbounded exposure.
+    const count=Math.min(12,Math.max(2,Math.ceil(8*travel/Math.max(.025,distance))));
+    this.exposure.render(this.gl,count,fraction=>{
+      this.fall(distanceAt(height,start+fraction*(end-start)),false);
+    });
   }
   measure(distance:number,rect:Rect):Guide {
     this.place(distance); this.body.visible=true; this.arms.visible=false;this.roadSection!.visible=true;
