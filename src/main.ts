@@ -1,5 +1,5 @@
 import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold, stopFrom, formatRecord, recordText } from './run';
-import { World, type Rect, type Guide } from './scene';
+import { World } from './scene';
 import { Wind } from './audio';
 import { detectDevice, copy } from './device';
 import { checkMode, checkHeight, CheckProbe } from './check-mode';
@@ -56,7 +56,7 @@ function begin() {
   run=probe?new Run(checkHeight,clock.at(performance.now())-introMs):new Run(world.height,clock.at(performance.now()));
   probe?.reset();probeDone=false;
   frozenAt=null;shown=[];saved=storageFailed=false;
-  el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
+  el('home').hidden=true;el('result').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
 }
 function save() {
@@ -79,54 +79,18 @@ function showResult(success:boolean) {
   }
   bestText();
 }
-function rect():Rect {
-  const result=el('result');
-  const height=result.hidden?world.heightPx:result.getBoundingClientRect().top-canvas.getBoundingClientRect().top;
-  return {x:0,y:0,w:world.width,h:Math.max(1,height)};
-}
-function drawGuides(g:Guide, label:string) {
-  el('guides').hidden=false;
-  const x=Math.min(world.width-86,g.x+Math.min(world.width*.16,87));
-  const rule=(id:string,y:number,left:number)=>{
-    const o=el(id);o.style.left=left+'px';o.style.top=y+'px';o.style.width=Math.max(2,x-left+4)+'px';
-  };
-  rule('upper',g.top,g.x);rule('lower',g.base,g.groundX);
-  const b=el('bracket');b.style.left=x+'px';b.style.top=g.top+'px';b.style.height=Math.max(1,g.base-g.top)+'px';
-  // Pick the smallest 1/2/5 division whose ticks remain legible at this zoom.
-  const minMeters=9/g.pixelsPerMeter;
-  const decade=10**Math.floor(Math.log10(minMeters));
-  const step=([1,2,5,10].find(n=>n*decade>=minMeters) ?? 10)*decade;
-  b.style.setProperty('--tick',step*g.pixelsPerMeter+'px');
-  el('division').textContent='1目盛 '+(step>=1?step+' m':Math.round(step*1000)+' mm');
-  el('scale').style.left=x+7+'px';el('scale').style.top=g.top-22+'px';el('scale').textContent=label;
-  el('zero').style.left=x+7+'px';el('zero').style.top=g.base+1+'px';
-}
 function render(now:number) {
   if(!run) { if(dirty) world.intro(0); return false; }
   const stop=run.stop;
   if(stop) {
+    // The stopped first-person frame stays on screen with the record over it.
     if(frozenAt===null) {
       frozenAt=now;wind.silence();
       if(probe && !probeDone) {probe.summary('停止 '+(stop.distance*1000).toFixed(1)+' mm');probeDone=true;}
-      view('freeze','停止');world.fall(stop.distance,true);
-      return true;
     }
     save();
-    const elapsed=(now-frozenAt)/1000;
-    const lookback=Math.min(1,stop.time), duration=lookback*4;
-    if(stop.near && elapsed<duration+.52) {
-      view('replay','スロー再生','停止直前　× 0.25');
-      const d=elapsed>=duration?stop.distance:distanceAt(run.height,stop.time-lookback+elapsed/4);
-      world.fall(d,true);
-      const w=world.width,h=world.heightPx,k=Math.min(1,Math.max(0,(elapsed-duration)/.52));
-      const inset:Rect={x:(w*.61-9)*(1-k),y:Math.max(52,h*.10)*(1-k),w:w*(.37+.63*k),h:h*(.29+.71*k)};
-      world.measure(d,inset);
-      const o=el('inset').style;o.left=inset.x+'px';o.top=inset.y+'px';o.width=inset.w+'px';o.height=inset.h+'px';
-      return true;
-    }
+    view('freeze','停止');world.fall(stop.distance,true);
     if(el('result').hidden) showResult(true);
-    view('measure','距離測定');
-    drawGuides(world.measure(stop.distance,rect()),recordText(stop.mm));
     return false;
   }
   if(now<run.release) {
@@ -224,7 +188,7 @@ window.addEventListener('resize',()=>{if(ready) {world.resize();dirty=true;reque
 function loadFailed() {
   ready=false;failedLoad=true;cancelAnimationFrame(raf);raf=0;wind.silence();
   el('home').hidden=false;el('result').hidden=true;el('paused').hidden=true;
-  el('guides').hidden=true;el('black').style.opacity='0';view('loading','準備中');
+  el('black').style.opacity='0';view('loading','準備中');
   el('issue').textContent='街と人物を表示できませんでした。通信と3D表示を確認して、再読み込みしてください。';
   start.disabled=false;start.textContent='再読み込み';
 }
