@@ -123,8 +123,8 @@ try {
     await button('again');
     const release=begin+1800, impact=target(release,0);
     let frame=release+1;
-    while(frame+1000/60<impact) {await step(frame);frame+=1000/60;}
-    const last=frame-1000/60;
+    while(frame<impact) {await step(frame);frame+=1000/60;}
+    const last=frame-1000/60; // the last frame drawn before contact; frame is the contact frame
     if(afterContactFrame) {
       await step(frame);assert.equal(await state(),'contact');
       await press(frame+1);await step(frame+2);assert.equal(await state(),'contact');
