@@ -13,12 +13,23 @@ const device=detectDevice();
 document.body.dataset.device=device;
 el('how').innerHTML=copy[device].home;
 // Game-clock times of the frames drawn in this fall, oldest first. A tap stops
-// the picture that was on screen, like pausing a video: the last frame drawn
-// before the tap. The first contact frame is included, so a tap after it fails.
+// the picture that was on screen, like pausing a video. The first contact frame
+// is included, so a tap once it is on screen fails.
 let shown:number[]=[];
 function onScreen(at:number) {
-  for(let i=shown.length-1;i>=0;i--) if(shown[i]<=at) return shown[i];
-  return null;
+  let i=shown.length-1;
+  while(i>=0 && shown[i]>at) i--;
+  if(i<0) return null;
+  // A frame drawn at shown[i] reaches the screen at the next refresh. Estimate
+  // the refresh from recent frames, at most 1/30 s so that a stall is not
+  // taken as one long refresh.
+  let refresh=1000/30;
+  for(let k=Math.max(1,i-3);k<=i;k++) {
+    const gap=shown[k]-shown[k-1];
+    if(gap>0) refresh=Math.min(refresh,gap);
+  }
+  if(at-shown[i]<refresh) return i>0?shown[i-1]:null;
+  return shown[i];
 }
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {

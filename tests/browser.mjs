@@ -74,7 +74,8 @@ try {
       await step(impact+.000001);
       assert.equal(await page.evaluate(()=>model.arms.visible),false);
       if(i===5) await shot('contact');
-      await press(impact+.000001);
+      // A tap once the contact frame is on screen (one refresh after it was drawn).
+      await press(impact+40);
       await step(impact+150);assert.equal(await state(),'contact');
       if(i===5) await shot('contact-hold');
       await step(impact+481);await step(impact+821);assert.equal(await state(),'wake');
@@ -86,8 +87,9 @@ try {
     // Pre-contact inputs may arrive after darkness or even after the bedroom result.
     const delivery=i===1 ? impact+350 : i===12 ? impact+960 : t+1;
     // The tap stops the frame on screen: draw one exactly at the target instant.
-    await step(t);await step(delivery);
-    await press(t);
+    // It is on screen from the next refresh, 16 ms later, when the tap lands.
+    await step(t);await step(t+16);if(delivery>t+16) await step(delivery);
+    await press(t+20);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
     if(mm<=500){
@@ -127,14 +129,16 @@ try {
     const last=frame-1000/60; // the last frame drawn before contact; frame is the contact frame
     if(afterContactFrame) {
       await step(frame);assert.equal(await state(),'contact');
-      await press(frame+1);await step(frame+2);assert.equal(await state(),'contact');
+      // The contact frame is on screen from the next refresh.
+      await press(frame+20);await step(frame+21);assert.equal(await state(),'contact');
       await step(frame+2500);assert.equal(await has('#again'),true);
       assert.match(await page.locator('#record').innerText(),/失敗/);
     } else {
-      // Physically past the ground, but the contact frame has not been drawn yet.
+      // Physically past the ground, before the contact frame is drawn. The frame
+      // drawn last has not reached the screen; the one before it is shown.
       await press((impact+frame)/2);await step(frame);
       assert.equal(await state(),'freeze');
-      const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last]);
+      const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last-1000/60]);
       await step(frame+4800);assert.equal(await state(),'measure');
       const value=await page.locator('#record').innerText();
       assert.equal(Number(value.replace(/[^0-9]/g,'')),shownMm);
@@ -206,9 +210,9 @@ try {
       return;
     }
     assert.equal(await p.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
-    await pstep(t+1);assert.equal(await pstate(),'fall','a held key stopped the fall');
-    // Pressed while the 37 mm frame was on screen, delivered after the next frame.
-    await p.evaluate(t=>window.key(t),t);await pstep(t+2);assert.equal(await pstate(),'freeze');
+    await pstep(t+16);assert.equal(await pstate(),'fall','a held key stopped the fall');
+    // Pressed while the 37 mm frame was on screen (the next frame not yet shown).
+    await p.evaluate(t=>window.key(t),t+20);await pstep(t+22);assert.equal(await pstate(),'freeze');
     await pstep(t+4800);
     const value=await p.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
   }
