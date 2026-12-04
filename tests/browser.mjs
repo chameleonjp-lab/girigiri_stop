@@ -189,6 +189,34 @@ try {
   await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(23100);assert.equal(await state(),'intro');
+  // The Space key stops the fall once, judged on the frame on screen like a tap.
+  {
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const begin=await page.evaluate(()=>performance.now());
+    await button('start');
+    const release=begin+1800, t=target(release,37);
+    await step(release-100);
+    assert.equal(await page.evaluate(t=>window.key(t),release-100),true,'Space during the intro reached the page');
+    await step(release+1);await step(t);
+    assert.equal(await page.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
+    await step(t+1);assert.equal(await state(),'fall','a held key stopped the fall');
+    await page.evaluate(t=>window.key(t),t+1);await step(t+2);assert.equal(await state(),'freeze');
+    await step(t+4800);
+    const value=await page.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
+    const devices=await page.evaluate(()=>({device:document.body.dataset.device,hint:document.querySelector('#how').textContent}));
+    console.log('Space key stop: 37 mm on the',JSON.stringify(devices));
+  }
+  // A desktop browser without touch is served the PC page. Both pages use one storage key for the best.
+  {
+    const pc=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:1});
+    await pc.goto(url);await pc.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const info=await pc.evaluate(()=>({device:document.body.dataset.device,how:document.querySelector('#how').textContent,
+      best:document.querySelector('#home .best').textContent,ratio:model.gl.getPixelRatio()}));
+    console.log('Desktop page',JSON.stringify(info));
+    assert.equal(info.device,'pc');assert.match(info.how,/クリック/);
+    await pc.close();
+  }
   await page.reload();
   await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
   await checkContinuousViews(page,process.env.CONTINUITY_CAPTURE_DIR);

@@ -1,6 +1,7 @@
 import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
+import { detectDevice, copy } from './device';
 
 function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getElementById(id) as T; }
 const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
@@ -8,6 +9,9 @@ const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
 let saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
+const device=detectDevice();
+document.body.dataset.device=device;
+el('how').innerHTML=copy[device].home;
 // Game-clock times of the frames drawn in this fall, oldest first. A tap stops
 // the picture that was on screen, like pausing a video: the last frame drawn
 // before the tap. The first contact frame is included, so a tap after it fails.
@@ -32,6 +36,8 @@ function begin() {
   if(failedLoad) { location.reload();return; }
   if(!ready || clock.pausedAt!==null) return;
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
+  // A focused button would take the Space key that stops the fall.
+  if(document.activeElement instanceof HTMLElement) document.activeElement.blur();
   run=new Run(world.height,clock.at(performance.now()));
   frozenAt=null;shown=[];saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
@@ -114,7 +120,7 @@ function render(now:number) {
   // Keep every fall frame and the first frame after contact, whichever view it is.
   if(sinceImpact<0 || (shown.at(-1) ?? -Infinity)<run.impact) shown.push(now);
   if(sinceImpact<0) {
-    view('fall','落下中','タップで止める');
+    view('fall','落下中',copy[device].stop);
     world.fall(distanceAt(run.height,elapsed),false);
     wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
@@ -160,7 +166,18 @@ document.addEventListener('pointerdown',e=>{
   pointers.add(e.pointerId);
   if(!run || (e.target instanceof Element && e.target.closest('button')) ||
       clock.pausedAt!==null || blockUntilUp || hadPointer || !e.isPrimary || e.button!==0) return;
-  const time=eventTime(e.timeStamp,performance.timeOrigin);
+  stop(e.timeStamp);
+});
+// The same single stop from the Space key, on any device with a keyboard.
+document.addEventListener('keydown',e=>{
+  if(e.code!=='Space' || !run || run.stop || !el('result').hidden) return;
+  e.preventDefault();
+  if(e.repeat || clock.pausedAt!==null) return;
+  stop(e.timeStamp);
+});
+function stop(stamp:number) {
+  if(!run) return;
+  const time=eventTime(stamp,performance.timeOrigin);
   if(time<clock.resumedAt) return;
   const at=clock.at(time);
   // Before the release the press is refused by the run. After it, judge the
@@ -169,7 +186,7 @@ document.addEventListener('pointerdown',e=>{
     wind.silence(); el('black').style.opacity='0';el('result').hidden=true;
     dirty=true;request();
   }
-});
+}
 function up(e:PointerEvent) {pointers.delete(e.pointerId);if(!pointers.size) blockUntilUp=false;}
 window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
 document.addEventListener('contextmenu',e=>e.preventDefault());
@@ -191,7 +208,7 @@ function loadFailed() {
 }
 async function prepare() {
   try {
-    world=new World(canvas);
+    world=new World(canvas,device);
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();loadFailed();});
     await world.load();if(failedLoad) return;
     ready=true;view('home','20F ／ 屋上');start.disabled=false;start.textContent='はじめる';

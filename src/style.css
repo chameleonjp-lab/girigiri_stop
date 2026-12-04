@@ -45,3 +45,13 @@ body[data-view=wake] #record{font-size:clamp(13px,3vw,17px);font-weight:550}
 #division{color:#d2dbda;font-size:10px;line-height:14px;white-space:nowrap}
 body:not([data-view=measure]) #division{display:none}
 @media(max-width:440px){#measure-caption{flex-direction:column}#division{height:14px}}
+
+/* PC: a wide screen read from a distance, operated with a mouse and keyboard. */
+body[data-device=pc] .panel{width:min(520px,calc(100% - 48px))}
+body[data-device=pc] h1{font-size:clamp(40px,6vw,68px)}
+body[data-device=pc] p{font-size:16px}
+body[data-device=pc] .action{min-height:54px;font-size:18px}
+body[data-device=pc] .action:hover:not(:disabled){filter:brightness(1.07)}
+body[data-device=pc] #hint{font-size:17px;padding:10px 20px}
+body[data-device=pc] #sound:hover{background:#22313a}
+@media(max-height:470px){body[data-device=pc] h1{font-size:44px}body[data-device=pc] p{font-size:12px}}

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import course from './course.json';
 import { WakeSleeve } from './wake-sleeve';
+import { pixelRatioLimit, type Device } from './device';
 import { apronHalfWidth, closeRoadLayer, prepareRoadDetail } from './road-detail';
 
 const smooth = (v: number) => T.MathUtils.smoothstep(v, 0, 1);
@@ -59,13 +60,13 @@ export class World {
   private overlayArm?:T.Object3D;
   private standHeight=0;
   private lastHand=-1;
-  constructor(canvas:HTMLCanvasElement) {
+  constructor(canvas:HTMLCanvasElement, device:Device='mobile') {
     this.gl=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
     this.gl.toneMapping=T.ACESFilmicToneMapping;
     this.gl.toneMappingExposure=1.02;
     this.outside.background=new T.Color('#b9cddd');
     this.outside.fog=new T.FogExp2('#b9cddd',.005);
-    this.gl.setPixelRatio(Math.min(devicePixelRatio,1.5));
+    this.gl.setPixelRatio(Math.min(devicePixelRatio,pixelRatioLimit[device]));
   }
   async load() {
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);

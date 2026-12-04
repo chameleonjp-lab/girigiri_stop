@@ -26,4 +26,10 @@ window.press = (time, type='pointerdown', options={}) => {
   Object.defineProperty(e, 'timeStamp', {value:time});
   document.querySelector('canvas').dispatchEvent(e);
 };
+window.key = (time, type='keydown', options={}) => {
+  const e = new KeyboardEvent(type,{bubbles:true,cancelable:true,code:'Space',key:' ',...options});
+  Object.defineProperty(e, 'timeStamp', {value:time});
+  document.body.dispatchEvent(e);
+  return e.defaultPrevented;
+};
 await import('../src/main');
