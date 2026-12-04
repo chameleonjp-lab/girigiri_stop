@@ -95,23 +95,10 @@ try {
     await press(t+20);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
-    // No slow replay, near or far: the measurement follows the stopped frame.
-    assert.equal(await state(),'measure');assert.equal(await has('#guides'),true);
+    // No slow replay and no side view: the stopped frame stays with the record over it.
+    assert.equal(await state(),'freeze');assert.equal(await has('#guides'),false);
     const value=await page.locator('#record').innerText();assert.equal(recordOf(value),shownText(Math.ceil(mm)));
-    const visible=await page.evaluate(()=>{
-      const h=document.querySelector('#result').getBoundingClientRect().top;
-      return ['zero','scale'].map(id=>{const b=document.getElementById(id).getBoundingClientRect();
-        return {id,inside:b.x>=0 && b.right<=innerWidth && b.y>=0 && b.bottom<=h,box:b.toJSON(),innerWidth,h};});
-    });assert.ok(visible.every(o=>o.inside),'scale outside the viewport at '+mm+' '+JSON.stringify(visible));
-    const ruler=await page.evaluate(()=>{
-      const box=document.querySelector('#result').getBoundingClientRect();
-      const p=model.figure.localToWorld(model.forehead.clone()).project(model.side);
-      const ground=model.zero.clone().project(model.side);
-      const head=document.querySelector('#upper').getBoundingClientRect(),base=document.querySelector('#lower').getBoundingClientRect();
-      return [head.x-(1+p.x)*innerWidth/2,head.y-(1-p.y)*box.top/2,base.y-(1-ground.y)*box.top/2];
-    });
-    assert.ok(ruler.every(n=>Math.abs(n)<1),'guide moved after panel layout '+JSON.stringify(ruler));
-    if(i>=10) await shot('measure-'+mm);
+    if(i>=10) await shot('stopped-'+mm);
     if(i===0) await shot('far');
     if(i===1) await shot('near-landscape');
     if(i===7) {await page.setViewportSize({width:402,height:700});await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await step(delivery+4800);await shot('near');}
@@ -129,7 +116,7 @@ try {
     await step(near);await step(near+16);
     assert.match(await page.locator('#hint').innerText(),/タップで止める/);
     await press(near+20);await step(near+32);assert.equal(await state(),'freeze');
-    await step(near+600);assert.equal(await state(),'measure');
+    await step(near+600);assert.equal(await state(),'freeze');
     assert.equal(recordOf(await page.locator('#record').innerText()),'20.00m');
   }
   // A tap is judged on the picture shown, like pausing a video at 60 Hz.
@@ -153,7 +140,7 @@ try {
       await press((impact+frame)/2);await step(frame);
       assert.equal(await state(),'freeze');
       const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last-1000/60]);
-      await step(frame+4800);assert.equal(await state(),'measure');
+      await step(frame+4800);assert.equal(await state(),'freeze');
       const value=await page.locator('#record').innerText();
       assert.equal(recordOf(value),shownText(shownMm));
       console.log('Tap after the physical contact, before the contact frame: recorded',shownMm,'mm');
@@ -206,7 +193,7 @@ try {
   await step(26000);await step(26016);await press(26020);await step(26030);assert.equal(await state(),'freeze');
   // A browser that denies storage still shows the result and accepts another round.
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('storage unavailable');};localStorage.clear();});
-  await step(26062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
+  await step(26062);assert.equal(await state(),'freeze');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(26100);assert.equal(await state(),'intro');
   // The Space key stops the fall on the PC page only, judged on the frame on screen like a tap.
@@ -253,7 +240,7 @@ try {
       window.dispatchEvent(new Event('pagehide'));});
     assert.equal(await pc.evaluate(()=>!document.getElementById('paused').hidden),true);
     assert.equal(await pc.evaluate(()=>window.key(performance.now())),false,'Space was taken while paused');
-    if(captures) await pc.screenshot({path:captures+'/pc-measure.png'});
+    if(captures) await pc.screenshot({path:captures+'/pc-stopped.png'});
     await pc.close();
   }
   // Check mode: a 10 m fall, every frame labelled, one picture on the last frame before contact.
