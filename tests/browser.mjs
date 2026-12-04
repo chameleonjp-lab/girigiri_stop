@@ -207,7 +207,8 @@ try {
     }
     assert.equal(await p.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
     await pstep(t+1);assert.equal(await pstate(),'fall','a held key stopped the fall');
-    await p.evaluate(t=>window.key(t),t+1);await pstep(t+2);assert.equal(await pstate(),'freeze');
+    // Pressed while the 37 mm frame was on screen, delivered after the next frame.
+    await p.evaluate(t=>window.key(t),t);await pstep(t+2);assert.equal(await pstate(),'freeze');
     await pstep(t+4800);
     const value=await p.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
   }
