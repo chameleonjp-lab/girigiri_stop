@@ -227,6 +227,11 @@ try {
     assert.equal(info.device,'pc');assert.match(info.how,/クリック/);
     assert.ok(Math.abs(info.homeCenter-.5)<.02,'PC title is not half way down');
     await keyRound(pc,true);
+    // While paused, Space is left to the resume button.
+    await pc.evaluate(()=>{document.getElementById('again').click();window.step(performance.now()+1900);
+      window.dispatchEvent(new Event('pagehide'));});
+    assert.equal(await pc.evaluate(()=>!document.getElementById('paused').hidden),true);
+    assert.equal(await pc.evaluate(()=>window.key(performance.now())),false,'Space was taken while paused');
     if(captures) await pc.screenshot({path:captures+'/pc-measure.png'});
     await pc.close();
   }

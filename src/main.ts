@@ -170,9 +170,10 @@ document.addEventListener('pointerdown',e=>{
 });
 // On a PC the Space key is a second way to make the same single stop.
 document.addEventListener('keydown',e=>{
-  if(device!=='pc' || e.code!=='Space' || !run || run.stop || !el('result').hidden) return;
+  // While paused, Space belongs to the focused button (the resume button).
+  if(device!=='pc' || e.code!=='Space' || !run || run.stop || !el('result').hidden || clock.pausedAt!==null) return;
   e.preventDefault();
-  if(e.repeat || clock.pausedAt!==null) return;
+  if(e.repeat) return;
   stop(e.timeStamp);
 });
 function stop(stamp:number) {
