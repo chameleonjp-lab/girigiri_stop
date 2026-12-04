@@ -190,9 +190,10 @@ try {
   await step(23030);assert.equal(await state(),'fall');
   // A tap right after resuming is still above 30 m and is refused; one below 30 m stops.
   await press(23030);await step(23046);assert.equal(await state(),'fall');
-  await step(26000);await step(26016);await press(26020);await step(26030);assert.equal(await state(),'freeze');
   // A browser that denies storage still shows the result and accepts another round.
+  // The record is saved on the stopped frame itself, so deny storage before it.
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('storage unavailable');};localStorage.clear();});
+  await step(26000);await step(26016);await press(26020);await step(26030);assert.equal(await state(),'freeze');
   await step(26062);assert.equal(await state(),'freeze');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(26100);assert.equal(await state(),'intro');
