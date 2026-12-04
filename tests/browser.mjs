@@ -95,11 +95,7 @@ try {
     await press(t+20);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
-    if(mm<=500){
-      assert.equal(await state(),'replay');assert.equal(await has('#record'),false);
-      if(i===1) {await step(delivery+3200);await shot('replay');}
-      await step(delivery+4700);
-    }
+    // No slow replay, near or far: the measurement follows the stopped frame.
     assert.equal(await state(),'measure');assert.equal(await has('#guides'),true);
     const value=await page.locator('#record').innerText();assert.equal(recordOf(value),shownText(Math.ceil(mm)));
     const visible=await page.evaluate(()=>{

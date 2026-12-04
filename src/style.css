@@ -19,8 +19,6 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 .action{margin-top:14px;min-height:49px;background:#ffdc76;color:#1f231d;border-radius:5px;min-width:168px;padding:10px 24px;font-size:16px;font-weight:800;letter-spacing:.04em;box-shadow:0 3px 15px #0003}
 .action span{margin-left:1em}.action:disabled{opacity:.65;cursor:progress}
 #hint{display:none;position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;font-weight:bold;letter-spacing:.08em;background:#172024b8;border-radius:4px;padding:8px 15px}
-#inset{display:none;position:absolute;border:1px solid #ffdb75;pointer-events:none}
-#inset span{display:block;width:fit-content;background:#1d282cb8;color:white;font-size:11px;padding:2px 6px}
 #guides i,#bracket,#scale,#zero{position:absolute}#guides i{height:1px;background:#ffda63;box-shadow:0 0 2px #141414}
 #bracket{width:4px;border-right:2px solid #ffda63;background:repeating-linear-gradient(to top,#ffda63 0 1px,transparent 1px var(--tick))}
 #scale,#zero{font:700 clamp(12px,2.5vw,16px)/1.2 ui-monospace,monospace;background:#172024e0;color:#ffdf83;border-radius:2px;padding:2px 5px;white-space:nowrap}
@@ -30,9 +28,8 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 #again{grid-row:1/4;grid-column:2;min-width:0;margin:0}
 #black{opacity:0;background:#07080c}
 #paused{position:absolute;inset:0;display:grid;place-items:center;background:#131b20e6;z-index:4;text-align:center}
-body:is([data-view=intro],[data-view=fall],[data-view=replay]) #hint{display:block}
-body:is([data-view=fall],[data-view=contact],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
-body[data-view=replay] #inset{display:block}
+body:is([data-view=intro],[data-view=fall]) #hint{display:block}
+body:is([data-view=fall],[data-view=contact],[data-view=freeze],[data-view=measure],[data-view=wake]) #shade{opacity:0}
 body:not([data-view=home]):not([data-view=loading]) #sound{display:none}
 body[data-view=wake] #top{display:none}
 @media(max-height:470px){.panel{bottom:max(13px,env(safe-area-inset-bottom))}h1{font-size:44px}p{margin:4px 0;font-size:12px;line-height:1.45}.action{margin-top:8px;min-height:40px}#result{bottom:0;padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}#top{top:max(8px,env(safe-area-inset-top))}}

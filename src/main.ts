@@ -111,19 +111,8 @@ function render(now:number) {
       view('freeze','停止');world.fall(stop.distance,true);
       return true;
     }
+    // No slow replay: the next frame goes straight to the side measurement.
     save();
-    const elapsed=(now-frozenAt)/1000;
-    const lookback=Math.min(1,stop.time), duration=lookback*4;
-    if(stop.near && elapsed<duration+.52) {
-      view('replay','スロー再生','停止直前　× 0.25');
-      const d=elapsed>=duration?stop.distance:distanceAt(run.height,stop.time-lookback+elapsed/4);
-      world.fall(d,true);
-      const w=world.width,h=world.heightPx,k=Math.min(1,Math.max(0,(elapsed-duration)/.52));
-      const inset:Rect={x:(w*.61-9)*(1-k),y:Math.max(52,h*.10)*(1-k),w:w*(.37+.63*k),h:h*(.29+.71*k)};
-      world.measure(d,inset);
-      const o=el('inset').style;o.left=inset.x+'px';o.top=inset.y+'px';o.width=inset.w+'px';o.height=inset.h+'px';
-      return true;
-    }
     if(el('result').hidden) showResult(true);
     view('measure','距離測定');
     drawGuides(world.measure(stop.distance,rect()),recordText(stop.mm));
