@@ -2,6 +2,7 @@ import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contact
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
 import { detectDevice, copy } from './device';
+import { checkMode, checkHeight, CheckProbe } from './check-mode';
 
 function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getElementById(id) as T; }
 const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
@@ -9,6 +10,8 @@ const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
 let saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
+const probe=checkMode?new CheckProbe():null;
+let probeDone=false;
 const device=detectDevice();
 document.body.dataset.device=device;
 el('how').innerHTML=copy[device].home;
@@ -49,7 +52,9 @@ function begin() {
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
   // A focused button would take the Space key that stops the fall.
   if(document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  run=new Run(world.height,clock.at(performance.now()));
+  // Check mode starts the fall at once from its own height, without the roof.
+  run=probe?new Run(checkHeight,clock.at(performance.now())-introMs):new Run(world.height,clock.at(performance.now()));
+  probe?.reset();probeDone=false;
   frozenAt=null;shown=[];saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
@@ -102,6 +107,7 @@ function render(now:number) {
   if(stop) {
     if(frozenAt===null) {
       frozenAt=now;wind.silence();
+      if(probe && !probeDone) {probe.summary('停止 '+(stop.distance*1000).toFixed(1)+' mm');probeDone=true;}
       view('freeze','停止');world.fall(stop.distance,true);
       return true;
     }
@@ -135,6 +141,7 @@ function render(now:number) {
     const distance=distanceAt(run.height,elapsed);
     view('fall','落下中',distance<stopFrom?copy[device].stop:stopFrom+' mを切ったら止められる');
     world.fall(distance,false);
+    probe?.fallFrame(now,distance,run.impact);
     wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
   }
@@ -142,6 +149,7 @@ function render(now:number) {
   // crash itself is seen, then cut to black and the bedroom.
   if(sinceImpact<contactHold) {
     view('contact','接地');wind.silence();
+    if(probe && !probeDone) {probe.summary('激突');probeDone=true;}
     world.fall(0,false);el('black').style.opacity='0';
     return true;
   }

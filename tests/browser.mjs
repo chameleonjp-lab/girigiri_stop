@@ -260,6 +260,38 @@ try {
     if(captures) await pc.screenshot({path:captures+'/pc-measure.png'});
     await pc.close();
   }
+  // Check mode: a 10 m fall, every frame labelled, one picture on the last frame before contact.
+  {
+    const chk=await browser.newPage({viewport:{width:402,height:700},deviceScaleFactor:1,hasTouch:true});
+    await chk.goto(url+'?check');
+    await chk.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const rows=await chk.evaluate(()=>{
+      const begin=performance.now();document.getElementById('start').click();
+      const impact=begin+1000*Math.sqrt(2*10/9.80665), dt=1000/60, out=[];
+      for(let t=begin+1;t<impact+dt*3;t+=dt) {
+        window.step(t);
+        out.push({t,view:document.body.dataset.view,marker:!document.getElementById('marker').hidden,
+          label:document.getElementById('probe').textContent});
+      }
+      return {impact,dt,out};
+    });
+    const falls=rows.out.filter(r=>r.view==='fall');
+    const marked=falls.filter(r=>r.marker);
+    assert.equal(marked.length,1,'one marked frame '+JSON.stringify(marked));
+    assert.equal(marked[0],falls.at(-1),'the marker is on the last frame before contact');
+    assert.match(falls[0].label,/#1　\d+\.\d mm/);
+    const after=rows.out.find(r=>r.view==='contact');
+    assert.equal(after.marker,false);assert.match(after.label,/激突　最後に描いたコマ：.*1秒に約60回/);
+    console.log('Check mode:',falls.length,'fall frames from 10 m; last',marked[0].label,'|',after.label);
+    if(captures) {
+      // Show the marked frame again for a picture of what the recording shows.
+      await chk.reload();await chk.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+      await chk.evaluate(t=>{const b=performance.now();document.getElementById('start').click();
+        for(let x=b+1;x<=b+t;x+=1000/60) window.step(x);},marked[0].t-rows.out[0].t+1);
+      await chk.screenshot({path:captures+'/check-last-frame.png'});
+    }
+    await chk.close();
+  }
   await page.reload();
   await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
   await checkContinuousViews(page,process.env.CONTINUITY_CAPTURE_DIR);
