@@ -1,4 +1,4 @@
-import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold } from './run';
+import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold, stopFrom, formatRecord, recordText } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
 import { detectDevice, copy } from './device';
@@ -33,7 +33,7 @@ function onScreen(at:number) {
 }
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
-  const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
+  const b=best===null?'':`自己ベスト　${recordText(best)}`;
   document.querySelectorAll<HTMLElement>('.best').forEach(o=>o.textContent=storageFailed?'この端末に記録を保存できませんでした':b);
 }
 bestText();
@@ -66,8 +66,9 @@ function showResult(success:boolean) {
   const stop=run?.stop;
   if(success && stop) {
     el('caption').textContent='白線までの記録';
-    el('record').textContent=stop.mm.toLocaleString('ja-JP');
-    const unit=document.createElement('small');unit.textContent='mm';el('record').append(unit);
+    const {value,unit:text}=formatRecord(stop.mm);
+    el('record').textContent=value;
+    const unit=document.createElement('small');unit.textContent=text;el('record').append(unit);
   } else {
     el('caption').textContent='……夢だった。';el('record').textContent='失敗　地面に触れてしまった';
   }
@@ -119,7 +120,7 @@ function render(now:number) {
     }
     if(el('result').hidden) showResult(true);
     view('measure','距離測定');
-    drawGuides(world.measure(stop.distance,rect()),stop.near?stop.mm+' mm':stop.distance.toFixed(2)+' m');
+    drawGuides(world.measure(stop.distance,rect()),recordText(stop.mm));
     return false;
   }
   if(now<run.release) {
@@ -131,8 +132,9 @@ function render(now:number) {
   // Keep every fall frame and the first frame after contact, whichever view it is.
   if(sinceImpact<0 || (shown.at(-1) ?? -Infinity)<run.impact) shown.push(now);
   if(sinceImpact<0) {
-    view('fall','落下中',copy[device].stop);
-    world.fall(distanceAt(run.height,elapsed),false);
+    const distance=distanceAt(run.height,elapsed);
+    view('fall','落下中',distance<stopFrom?copy[device].stop:stopFrom+' mを切ったら止められる');
+    world.fall(distance,false);
     wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
   }

@@ -9,8 +9,8 @@ export function detectDevice(): Device {
 }
 
 export const copy = {
-  pc: { home: '地面に触れる直前に、<strong>一度だけクリック</strong>（スペースキーでも可）。', stop: 'クリック／スペースキーで止める' },
-  mobile: { home: '地面に触れる直前に、<strong>一度だけタップ。</strong>', stop: 'タップで止める' },
+  pc: { home: '残り30 mを切ったら、地面に触れる直前に<strong>一度だけクリック</strong>（スペースキーでも可）。', stop: 'クリック／スペースキーで止める' },
+  mobile: { home: '残り30 mを切ったら、地面に触れる直前に<strong>一度だけタップ。</strong>', stop: 'タップで止める' },
 } as const;
 
 // The Space key also stops the fall on a PC (main.ts).
