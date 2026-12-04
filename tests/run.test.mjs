@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Run, Clock, distanceAt, gravity, score, keepBest, eventTime } from '../src/run.ts';
+import { Run, Clock, distanceAt, gravity, score, keepBest, eventTime, formatRecord, recordText } from '../src/run.ts';
 
 test('0, 0.01, 37, 500, 500.01 mm', () => {
   for (const [mm, expected, near] of [[.01,1,true],[37,37,true],[500,500,true],[500.01,501,false]]) {
@@ -58,4 +58,21 @@ test('contact uses the physical instant, including an input delivered after a st
     assert.equal(r.press(r.impact+350),null);
     assert.equal(r.press(r.impact-.01)?.mm,1);
   }
+});
+
+test('taps are refused until the frame is closer than 30 m', () => {
+  const r=new Run(64.00807753603583,1000);
+  const at=m=>r.release+1000*Math.sqrt(2*(r.height-m)/gravity);
+  assert.equal(r.press(at(40)),null);
+  assert.equal(r.press(at(30)),null,'exactly 30 m is not yet below 30 m');
+  assert.equal(r.stop,null,'a refused tap is not used up');
+  assert.equal(r.press(at(29.999))?.mm,29999);
+});
+
+test('records in m from 1 m, cm from 10 cm, mm below', () => {
+  for(const [mm,text] of [[1,'1 mm'],[37,'37 mm'],[99,'99 mm'],[100,'10 cm'],[127,'12 cm'],[999,'99 cm'],
+      [1000,'1.00 m'],[1019,'1.01 m'],[3470,'3.47 m'],[29999,'29.99 m']]) {
+    assert.equal(recordText(mm),text,String(mm));
+  }
+  assert.deepEqual(formatRecord(500),{value:'50',unit:'cm'});
 });

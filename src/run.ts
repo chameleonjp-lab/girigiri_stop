@@ -2,6 +2,8 @@ export const gravity = 9.80665;
 export const introMs = 1800;
 // Seconds the frame of the forehead lens on the road stays before the cut.
 export const contactHold = .3;
+// Taps are refused until the frame on screen is closer than this (metres).
+export const stopFrom = 30;
 export const bestKey = 'ato-nanmiri.best.mm.v1';
 
 export function distanceAt(height: number, seconds: number) {
@@ -15,6 +17,18 @@ export function score(distance: number, time: number): Stop | null {
   const nearest = Math.round(raw);
   const mm = distance === nearest / 1000 ? nearest : Math.ceil(raw);
   return Object.freeze({ time, distance, mm, near: distance <= .5 });
+}
+
+// The record is kept in whole mm. It is shown in m from 1 m (to the cm), in cm
+// from 10 cm, and in mm below that. A digit that does not fit is dropped.
+export function formatRecord(mm: number) {
+  if (mm >= 1000) return { value: (Math.floor(mm / 10) / 100).toFixed(2), unit: 'm' };
+  if (mm >= 100) return { value: String(Math.floor(mm / 10)), unit: 'cm' };
+  return { value: String(mm), unit: 'mm' };
+}
+export function recordText(mm: number) {
+  const { value, unit } = formatRecord(mm);
+  return value + ' ' + unit;
 }
 
 export class Run {
@@ -40,6 +54,8 @@ export class Run {
         wall === this.release + 1000 * Math.sqrt(2 * (this.height - mm / 1000) / gravity)) {
       distance = mm / 1000;
     }
+    // Too early: the tap is refused and the player can still stop later.
+    if (distance >= stopFrom) return null;
     this.stop = score(distance, seconds);
     return this.stop;
   }

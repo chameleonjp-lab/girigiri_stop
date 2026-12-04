@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+// Written out again here so the page's formatter is checked independently.
+const shownText=mm=>mm>=1000?(Math.floor(mm/10)/100).toFixed(2)+'m':mm>=100?Math.floor(mm/10)+'cm':mm+'mm';
+const recordOf=text=>text.replace(/\s/g,'');
 import { checkContinuousViews } from './continuous-views.mjs';
 import { checkGroundViews } from './ground-views.mjs';
 import { mkdir } from 'node:fs/promises';
@@ -55,7 +58,7 @@ try {
   const stats=await info();
   const target=(release,mm)=>release+1000*Math.sqrt(2*(stats.H-mm/1000)/9.80665);
   let primedCount=requests.filter(x=>x.includes('/models/')).length;
-  for(const [i,mm] of [37000,37,500,500.01,.01,0,3470,37,0,500,108,920,1,300].entries()) {
+  for(const [i,mm] of [29000,37,500,500.01,.01,0,3470,37,0,500,108,920,1,300].entries()) {
     const w=i<10 && i%3===1?700:402, h=w===700?402:i<10 && i%3===2?874:700;
     await page.setViewportSize({width:w,height:h});
     const begin=await page.evaluate(()=>performance.now());
@@ -98,7 +101,7 @@ try {
       await step(delivery+4700);
     }
     assert.equal(await state(),'measure');assert.equal(await has('#guides'),true);
-    const value=await page.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),Math.ceil(mm));
+    const value=await page.locator('#record').innerText();assert.equal(recordOf(value),shownText(Math.ceil(mm)));
     const visible=await page.evaluate(()=>{
       const h=document.querySelector('#result').getBoundingClientRect().top;
       return ['zero','scale'].map(id=>{const b=document.getElementById(id).getBoundingClientRect();
@@ -118,6 +121,21 @@ try {
     if(i===7) {await page.setViewportSize({width:402,height:700});await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await step(delivery+4800);await shot('near');}
   }
   assert.equal(await page.evaluate(()=>localStorage.getItem('ato-nanmiri.best.mm.v1')),'1');
+  // Before 30 m a tap is refused and not used up; the hint says when stopping opens.
+  {
+    await page.setViewportSize({width:402,height:700});
+    const begin=await page.evaluate(()=>performance.now());
+    await button('again');
+    const release=begin+1800, far=target(release,40000), near=target(release,20000);
+    await step(release+1);await step(far);await step(far+16);
+    assert.match(await page.locator('#hint').innerText(),/30 mを切ったら/);
+    await press(far+20);await step(far+32);assert.equal(await state(),'fall','a tap at 40 m stopped the fall');
+    await step(near);await step(near+16);
+    assert.match(await page.locator('#hint').innerText(),/タップで止める/);
+    await press(near+20);await step(near+32);assert.equal(await state(),'freeze');
+    await step(near+600);assert.equal(await state(),'measure');
+    assert.equal(recordOf(await page.locator('#record').innerText()),'20.00m');
+  }
   // A tap is judged on the picture shown, like pausing a video at 60 Hz.
   for(const afterContactFrame of [false,true]) {
     await page.setViewportSize({width:402,height:700});
@@ -141,7 +159,7 @@ try {
       const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last-1000/60]);
       await step(frame+4800);assert.equal(await state(),'measure');
       const value=await page.locator('#record').innerText();
-      assert.equal(Number(value.replace(/[^0-9]/g,'')),shownMm);
+      assert.equal(recordOf(value),shownText(shownMm));
       console.log('Tap after the physical contact, before the contact frame: recorded',shownMm,'mm');
     }
   }
@@ -187,12 +205,14 @@ try {
   await button('start');await step(3020);await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   assert.equal(await has('#paused'),true);await step(23020);await button('resume');await press(22000);
   await step(23030);assert.equal(await state(),'fall');
-  await press(23030);await step(23046);assert.equal(await state(),'freeze');
+  // A tap right after resuming is still above 30 m and is refused; one below 30 m stops.
+  await press(23030);await step(23046);assert.equal(await state(),'fall');
+  await step(26000);await step(26016);await press(26020);await step(26030);assert.equal(await state(),'freeze');
   // A browser that denies storage still shows the result and accepts another round.
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('storage unavailable');};localStorage.clear();});
-  await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
+  await step(26062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
-  await button('again');await step(23100);assert.equal(await state(),'intro');
+  await button('again');await step(26100);assert.equal(await state(),'intro');
   // The Space key stops the fall on the PC page only, judged on the frame on screen like a tap.
   async function keyRound(p,expectStop) {
     await p.reload();
@@ -215,7 +235,7 @@ try {
     // Pressed while the 37 mm frame was on screen (the next frame not yet shown).
     await p.evaluate(t=>window.key(t),t+20);await pstep(t+22);assert.equal(await pstate(),'freeze');
     await pstep(t+4800);
-    const value=await p.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
+    const value=await p.locator('#record').innerText();assert.equal(recordOf(value),'37mm');
   }
   const phone=await page.evaluate(()=>({device:document.body.dataset.device,how:document.querySelector('#how').textContent}));
   console.log('Touch page',JSON.stringify(phone));
