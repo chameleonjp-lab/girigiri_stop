@@ -74,17 +74,22 @@ try {
       await step(impact+.000001);
       assert.equal(await page.evaluate(()=>model.arms.visible),false);
       if(i===5) await shot('contact');
-      await press(impact+.000001);
-      await step(impact+181);await step(impact+521);assert.equal(await state(),'wake');
+      // A tap once the contact frame is on screen (one refresh after it was drawn).
+      await press(impact+40);
+      await step(impact+150);assert.equal(await state(),'contact');
+      if(i===5) await shot('contact-hold');
+      await step(impact+481);await step(impact+821);assert.equal(await state(),'wake');
       assert.equal(await has('#again'),false);
-      await step(impact+1800);assert.equal(await has('#again'),true);
+      await step(impact+2100);assert.equal(await has('#again'),true);
       if(i===5) await shot('bedroom');
       continue;
     }
     // Pre-contact inputs may arrive after darkness or even after the bedroom result.
     const delivery=i===1 ? impact+350 : i===12 ? impact+960 : t+1;
-    await step(delivery);
-    await press(t);
+    // The tap stops the frame on screen: draw one exactly at the target instant.
+    // It is on screen from the next refresh, 16 ms later, when the tap lands.
+    await step(t);await step(t+16);if(delivery>t+16) await step(delivery);
+    await press(t+20);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
     if(mm<=500){
@@ -113,6 +118,33 @@ try {
     if(i===7) {await page.setViewportSize({width:402,height:700});await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await step(delivery+4800);await shot('near');}
   }
   assert.equal(await page.evaluate(()=>localStorage.getItem('ato-nanmiri.best.mm.v1')),'1');
+  // A tap is judged on the picture shown, like pausing a video at 60 Hz.
+  for(const afterContactFrame of [false,true]) {
+    await page.setViewportSize({width:402,height:700});
+    const begin=await page.evaluate(()=>performance.now());
+    await button('again');
+    const release=begin+1800, impact=target(release,0);
+    let frame=release+1;
+    while(frame<impact) {await step(frame);frame+=1000/60;}
+    const last=frame-1000/60; // the last frame drawn before contact; frame is the contact frame
+    if(afterContactFrame) {
+      await step(frame);assert.equal(await state(),'contact');
+      // The contact frame is on screen from the next refresh.
+      await press(frame+20);await step(frame+21);assert.equal(await state(),'contact');
+      await step(frame+2500);assert.equal(await has('#again'),true);
+      assert.match(await page.locator('#record').innerText(),/失敗/);
+    } else {
+      // Physically past the ground, before the contact frame is drawn. The frame
+      // drawn last has not reached the screen; the one before it is shown.
+      await press((impact+frame)/2);await step(frame);
+      assert.equal(await state(),'freeze');
+      const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last-1000/60]);
+      await step(frame+4800);assert.equal(await state(),'measure');
+      const value=await page.locator('#record').innerText();
+      assert.equal(Number(value.replace(/[^0-9]/g,'')),shownMm);
+      console.log('Tap after the physical contact, before the contact frame: recorded',shownMm,'mm');
+    }
+  }
   assert.equal(requests.filter(x=>x.includes('/models/')).length,primedCount);
   // The actual submitted geometry, including skin and morphs, is checked in each view.
   const rows=[];
@@ -161,6 +193,53 @@ try {
   await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(23100);assert.equal(await state(),'intro');
+  // The Space key stops the fall on the PC page only, judged on the frame on screen like a tap.
+  async function keyRound(p,expectStop) {
+    await p.reload();
+    await p.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const pstep=t=>p.evaluate(time=>window.step(time),t);
+    const pstate=()=>p.locator('body').getAttribute('data-view');
+    const begin=await p.evaluate(()=>performance.now());
+    await p.evaluate(()=>document.getElementById('start').click());
+    const H=await p.evaluate(()=>model.height);
+    const release=begin+1800, t=release+1000*Math.sqrt(2*(H-.037)/9.80665);
+    await pstep(release+1);await pstep(t);
+    if(!expectStop) {
+      assert.equal(await p.evaluate(t=>window.key(t),t),false,'Space was taken on the phone page');
+      await pstep(t+1);assert.equal(await pstate(),'fall');
+      return;
+    }
+    assert.equal(await p.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
+    // 16 ms after the 37 mm frame the lens has already reached the road.
+    await pstep(t+16);assert.equal(await pstate(),'contact','a held key stopped the fall');
+    // Pressed while the 37 mm frame was on screen (the next frame not yet shown).
+    await p.evaluate(t=>window.key(t),t+20);await pstep(t+22);assert.equal(await pstate(),'freeze');
+    await pstep(t+4800);
+    const value=await p.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
+  }
+  const phone=await page.evaluate(()=>({device:document.body.dataset.device,how:document.querySelector('#how').textContent}));
+  console.log('Touch page',JSON.stringify(phone));
+  assert.equal(phone.device,'mobile');assert.match(phone.how,/タップ/);
+  await keyRound(page,false);
+  // A desktop browser without touch is served the PC page. Both pages use one storage key for the best.
+  {
+    const pc=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:1});
+    await pc.goto(url);await pc.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const info=await pc.evaluate(()=>{const b=document.querySelector('#home').getBoundingClientRect();
+      return {device:document.body.dataset.device,how:document.querySelector('#how').textContent,
+        ratio:model.gl.getPixelRatio(),homeCenter:(b.top+b.bottom)/2/innerHeight};});
+    console.log('Desktop page',JSON.stringify(info));
+    assert.equal(info.device,'pc');assert.match(info.how,/クリック/);
+    assert.ok(Math.abs(info.homeCenter-.5)<.02,'PC title is not half way down');
+    await keyRound(pc,true);
+    // While paused, Space is left to the resume button.
+    await pc.evaluate(()=>{document.getElementById('again').click();window.step(performance.now()+1900);
+      window.dispatchEvent(new Event('pagehide'));});
+    assert.equal(await pc.evaluate(()=>!document.getElementById('paused').hidden),true);
+    assert.equal(await pc.evaluate(()=>window.key(performance.now())),false,'Space was taken while paused');
+    if(captures) await pc.screenshot({path:captures+'/pc-measure.png'});
+    await pc.close();
+  }
   await page.reload();
   await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
   await checkContinuousViews(page,process.env.CONTINUITY_CAPTURE_DIR);

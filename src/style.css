@@ -31,7 +31,7 @@ p{font-size:14px;line-height:1.8;margin:12px 0 13px}.best,#issue{font-size:13px;
 #black{opacity:0;background:#07080c}
 #paused{position:absolute;inset:0;display:grid;place-items:center;background:#131b20e6;z-index:4;text-align:center}
 body:is([data-view=intro],[data-view=fall],[data-view=replay]) #hint{display:block}
-body:is([data-view=fall],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
+body:is([data-view=fall],[data-view=contact],[data-view=freeze],[data-view=replay],[data-view=measure],[data-view=wake]) #shade{opacity:0}
 body[data-view=replay] #inset{display:block}
 body:not([data-view=home]):not([data-view=loading]) #sound{display:none}
 body[data-view=wake] #top{display:none}
@@ -45,3 +45,15 @@ body[data-view=wake] #record{font-size:clamp(13px,3vw,17px);font-weight:550}
 #division{color:#d2dbda;font-size:10px;line-height:14px;white-space:nowrap}
 body:not([data-view=measure]) #division{display:none}
 @media(max-width:440px){#measure-caption{flex-direction:column}#division{height:14px}}
+
+/* PC: a wide screen read from a distance, operated with a mouse and keyboard. */
+body[data-device=pc] .panel{width:min(520px,calc(100% - 48px))}
+/* On a wide screen the title and start button sit at the left, half way down. */
+body[data-device=pc] #home{left:max(56px,6vw);bottom:auto;top:50%;transform:translateY(-50%)}
+body[data-device=pc] h1{font-size:clamp(40px,6vw,68px)}
+body[data-device=pc] p{font-size:16px}
+body[data-device=pc] .action{min-height:54px;font-size:18px}
+body[data-device=pc] .action:hover:not(:disabled){filter:brightness(1.07)}
+body[data-device=pc] #hint{font-size:17px;padding:10px 20px}
+body[data-device=pc] #sound:hover{background:#22313a}
+@media(max-height:470px){body[data-device=pc] #home{top:auto;bottom:max(13px,env(safe-area-inset-bottom));transform:none}body[data-device=pc] h1{font-size:44px}body[data-device=pc] p{font-size:12px}}

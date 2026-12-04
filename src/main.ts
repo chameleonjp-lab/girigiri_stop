@@ -1,13 +1,36 @@
-import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest } from './run';
+import { Run, Clock, distanceAt, eventTime, introMs, keepBest, readBest, contactHold } from './run';
 import { World, type Rect, type Guide } from './scene';
 import { Wind } from './audio';
+import { detectDevice, copy } from './device';
 
 function el<T extends HTMLElement=HTMLElement>(id:string) { return document.getElementById(id) as T; }
 const canvas=el<HTMLCanvasElement>('world'), start=el<HTMLButtonElement>('start');
 const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
-let lastFallFrame:number|null=null, saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
+let saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
+const device=detectDevice();
+document.body.dataset.device=device;
+el('how').innerHTML=copy[device].home;
+// Game-clock times of the frames drawn in this fall, oldest first. A tap stops
+// the picture that was on screen, like pausing a video. The first contact frame
+// is included, so a tap once it is on screen fails.
+let shown:number[]=[];
+function onScreen(at:number) {
+  let i=shown.length-1;
+  while(i>=0 && shown[i]>at) i--;
+  if(i<0) return null;
+  // A frame drawn at shown[i] reaches the screen at the next refresh. Estimate
+  // the refresh from recent frames, at most 1/30 s so that a stall is not
+  // taken as one long refresh.
+  let refresh=1000/30;
+  for(let k=Math.max(1,i-3);k<=i;k++) {
+    const gap=shown[k]-shown[k-1];
+    if(gap>0) refresh=Math.min(refresh,gap);
+  }
+  if(at-shown[i]<refresh) return i>0?shown[i-1]:null;
+  return shown[i];
+}
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
   const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
@@ -24,8 +47,10 @@ function begin() {
   if(failedLoad) { location.reload();return; }
   if(!ready || clock.pausedAt!==null) return;
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
+  // A focused button would take the Space key that stops the fall.
+  if(document.activeElement instanceof HTMLElement) document.activeElement.blur();
   run=new Run(world.height,clock.at(performance.now()));
-  frozenAt=lastFallFrame=null;saved=storageFailed=false;
+  frozenAt=null;shown=[];saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
 }
@@ -103,22 +128,24 @@ function render(now:number) {
   }
   const elapsed=(now-run.release)/1000;
   const sinceImpact=(now-run.impact)/1000;
-  const exposure=Math.min(1/120, Math.max(0,(now-(lastFallFrame ?? now-1000/60))/2000));
-  lastFallFrame=now;
+  // Keep every fall frame and the first frame after contact, whichever view it is.
+  if(sinceImpact<0 || (shown.at(-1) ?? -Infinity)<run.impact) shown.push(now);
   if(sinceImpact<0) {
-    view('fall','落下中','タップで止める');
-    world.fallFrame(run.height,elapsed,exposure);
+    view('fall','落下中',copy[device].stop);
+    world.fall(distanceAt(run.height,elapsed),false);
     wind.level(.15+1.55*(1-distanceAt(run.height,elapsed)/run.height));
     return true;
   }
-  const t=sinceImpact;
-  view('wake','寝室');wind.silence();
-  if(t<.14) {
-    // Only the part of this shutter interval before contact contains road.
-    if(exposure>t) world.fallFrame(run.height,(run.impact-run.release)/1000,exposure-t);
-    el('black').style.opacity=String(exposure>t ? t/exposure : 1);
+  // The first frame at or after contact is the lens on the road. Hold it so the
+  // crash itself is seen, then cut to black and the bedroom.
+  if(sinceImpact<contactHold) {
+    view('contact','接地');wind.silence();
+    world.fall(0,false);el('black').style.opacity='0';
     return true;
   }
+  const t=sinceImpact-contactHold;
+  view('wake','寝室');
+  if(t<.14) {el('black').style.opacity='1';return true;}
   world.wake(Math.max(0,Math.min(1,(t-.26)/(.34/3))));
   el('black').style.opacity=String(Math.max(0,1-(t-.14)/.12));
   if(t<.94) return true;
@@ -150,13 +177,28 @@ document.addEventListener('pointerdown',e=>{
   pointers.add(e.pointerId);
   if(!run || (e.target instanceof Element && e.target.closest('button')) ||
       clock.pausedAt!==null || blockUntilUp || hadPointer || !e.isPrimary || e.button!==0) return;
-  const time=eventTime(e.timeStamp,performance.timeOrigin);
+  stop(e.timeStamp);
+});
+// On a PC the Space key is a second way to make the same single stop.
+document.addEventListener('keydown',e=>{
+  // While paused, Space belongs to the focused button (the resume button).
+  if(device!=='pc' || e.code!=='Space' || !run || run.stop || !el('result').hidden || clock.pausedAt!==null) return;
+  e.preventDefault();
+  if(e.repeat) return;
+  stop(e.timeStamp);
+});
+function stop(stamp:number) {
+  if(!run) return;
+  const time=eventTime(stamp,performance.timeOrigin);
   if(time<clock.resumedAt) return;
-  if(run.press(clock.at(time))) {
+  const at=clock.at(time);
+  // Before the release the press is refused by the run. After it, judge the
+  // frame on screen; until the first fall frame that is the release itself.
+  if(run.press(at<run.release?at:onScreen(at) ?? run.release)) {
     wind.silence(); el('black').style.opacity='0';el('result').hidden=true;
     dirty=true;request();
   }
-});
+}
 function up(e:PointerEvent) {pointers.delete(e.pointerId);if(!pointers.size) blockUntilUp=false;}
 window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
 document.addEventListener('contextmenu',e=>e.preventDefault());
@@ -178,7 +220,7 @@ function loadFailed() {
 }
 async function prepare() {
   try {
-    world=new World(canvas);
+    world=new World(canvas,device);
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();loadFailed();});
     await world.load();if(failedLoad) return;
     ready=true;view('home','20F ／ 屋上');start.disabled=false;start.textContent='はじめる';

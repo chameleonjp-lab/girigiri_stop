@@ -1,5 +1,7 @@
 export const gravity = 9.80665;
 export const introMs = 1800;
+// Seconds the frame of the forehead lens on the road stays before the cut.
+export const contactHold = .3;
 export const bestKey = 'ato-nanmiri.best.mm.v1';
 
 export function distanceAt(height: number, seconds: number) {
