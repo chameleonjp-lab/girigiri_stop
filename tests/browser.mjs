@@ -85,7 +85,8 @@ try {
     }
     // Pre-contact inputs may arrive after darkness or even after the bedroom result.
     const delivery=i===1 ? impact+350 : i===12 ? impact+960 : t+1;
-    await step(delivery);
+    // The tap stops the frame on screen: draw one exactly at the target instant.
+    await step(t);await step(delivery);
     await press(t);
     await step(delivery+16);assert.equal(await state(),'freeze');
     await press(t+1);await step(delivery+32);
@@ -115,6 +116,31 @@ try {
     if(i===7) {await page.setViewportSize({width:402,height:700});await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await step(delivery+4800);await shot('near');}
   }
   assert.equal(await page.evaluate(()=>localStorage.getItem('ato-nanmiri.best.mm.v1')),'1');
+  // A tap is judged on the picture shown, like pausing a video at 60 Hz.
+  for(const afterContactFrame of [false,true]) {
+    await page.setViewportSize({width:402,height:700});
+    const begin=await page.evaluate(()=>performance.now());
+    await button('again');
+    const release=begin+1800, impact=target(release,0);
+    let frame=release+1;
+    while(frame+1000/60<impact) {await step(frame);frame+=1000/60;}
+    const last=frame-1000/60;
+    if(afterContactFrame) {
+      await step(frame);assert.equal(await state(),'contact');
+      await press(frame+1);await step(frame+2);assert.equal(await state(),'contact');
+      await step(frame+2500);assert.equal(await has('#again'),true);
+      assert.match(await page.locator('#record').innerText(),/失敗/);
+    } else {
+      // Physically past the ground, but the contact frame has not been drawn yet.
+      await press((impact+frame)/2);await step(frame);
+      assert.equal(await state(),'freeze');
+      const shownMm=await page.evaluate(([r,l])=>Math.ceil(1000*(model.height-9.80665*((l-r)/1000)**2/2)),[release,last]);
+      await step(frame+4800);assert.equal(await state(),'measure');
+      const value=await page.locator('#record').innerText();
+      assert.equal(Number(value.replace(/[^0-9]/g,'')),shownMm);
+      console.log('Tap after the physical contact, before the contact frame: recorded',shownMm,'mm');
+    }
+  }
   assert.equal(requests.filter(x=>x.includes('/models/')).length,primedCount);
   // The actual submitted geometry, including skin and morphs, is checked in each view.
   const rows=[];

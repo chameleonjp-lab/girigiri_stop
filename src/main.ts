@@ -8,6 +8,14 @@ const clock=new Clock(), wind=new Wind(), pointers=new Set<number>();
 let world:World, run:Run|null=null, best:number|null=null, frozenAt:number|null=null;
 let saved=false, storageFailed=false, dirty=true, raf=0, ready=false, failedLoad=false;
 let blockUntilUp=false;
+// Game-clock times of the frames drawn in this fall, oldest first. A tap stops
+// the picture that was on screen, like pausing a video: the last frame drawn
+// before the tap. The first contact frame is included, so a tap after it fails.
+let shown:number[]=[];
+function onScreen(at:number) {
+  for(let i=shown.length-1;i>=0;i--) if(shown[i]<=at) return shown[i];
+  return null;
+}
 try { best=readBest(localStorage); } catch { /* The current run still works with storage disabled. */ }
 function bestText() {
   const b=best===null?'':`自己ベスト　${best.toLocaleString('ja-JP')} mm`;
@@ -25,7 +33,7 @@ function begin() {
   if(!ready || clock.pausedAt!==null) return;
   blockUntilUp=pointers.size>0; wind.unlock();wind.silence();
   run=new Run(world.height,clock.at(performance.now()));
-  frozenAt=null;saved=storageFailed=false;
+  frozenAt=null;shown=[];saved=storageFailed=false;
   el('home').hidden=true;el('result').hidden=true;el('guides').hidden=true;el('black').style.opacity='0';
   dirty=true;request();
 }
@@ -103,6 +111,8 @@ function render(now:number) {
   }
   const elapsed=(now-run.release)/1000;
   const sinceImpact=(now-run.impact)/1000;
+  // Keep every fall frame and the first frame after contact, whichever view it is.
+  if(sinceImpact<0 || (shown.at(-1) ?? -Infinity)<run.impact) shown.push(now);
   if(sinceImpact<0) {
     view('fall','落下中','タップで止める');
     world.fall(distanceAt(run.height,elapsed),false);
@@ -152,7 +162,10 @@ document.addEventListener('pointerdown',e=>{
       clock.pausedAt!==null || blockUntilUp || hadPointer || !e.isPrimary || e.button!==0) return;
   const time=eventTime(e.timeStamp,performance.timeOrigin);
   if(time<clock.resumedAt) return;
-  if(run.press(clock.at(time))) {
+  const at=clock.at(time);
+  // Before the release the press is refused by the run. After it, judge the
+  // frame on screen; until the first fall frame that is the release itself.
+  if(run.press(at<run.release?at:onScreen(at) ?? run.release)) {
     wind.silence(); el('black').style.opacity='0';el('result').hidden=true;
     dirty=true;request();
   }
