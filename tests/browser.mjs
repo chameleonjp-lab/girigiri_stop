@@ -205,12 +205,14 @@ try {
   await button('start');await step(3020);await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   assert.equal(await has('#paused'),true);await step(23020);await button('resume');await press(22000);
   await step(23030);assert.equal(await state(),'fall');
-  await press(23030);await step(23046);assert.equal(await state(),'freeze');
+  // A tap right after resuming is still above 30 m and is refused; one below 30 m stops.
+  await press(23030);await step(23046);assert.equal(await state(),'fall');
+  await step(26000);await step(26016);await press(26020);await step(26030);assert.equal(await state(),'freeze');
   // A browser that denies storage still shows the result and accepts another round.
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('storage unavailable');};localStorage.clear();});
-  await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
+  await step(26062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
-  await button('again');await step(23100);assert.equal(await state(),'intro');
+  await button('again');await step(26100);assert.equal(await state(),'intro');
   // The Space key stops the fall on the PC page only, judged on the frame on screen like a tap.
   async function keyRound(p,expectStop) {
     await p.reload();
