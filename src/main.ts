@@ -168,9 +168,9 @@ document.addEventListener('pointerdown',e=>{
       clock.pausedAt!==null || blockUntilUp || hadPointer || !e.isPrimary || e.button!==0) return;
   stop(e.timeStamp);
 });
-// The same single stop from the Space key, on any device with a keyboard.
+// On a PC the Space key is a second way to make the same single stop.
 document.addEventListener('keydown',e=>{
-  if(e.code!=='Space' || !run || run.stop || !el('result').hidden) return;
+  if(device!=='pc' || e.code!=='Space' || !run || run.stop || !el('result').hidden) return;
   e.preventDefault();
   if(e.repeat || clock.pausedAt!==null) return;
   stop(e.timeStamp);

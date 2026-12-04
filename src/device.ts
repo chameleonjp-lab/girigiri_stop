@@ -13,5 +13,6 @@ export const copy = {
   mobile: { home: '地面に触れる直前に、<strong>一度だけタップ。</strong>', stop: 'タップで止める' },
 } as const;
 
+// The Space key also stops the fall on a PC (main.ts).
 // A PC usually has room for a sharper picture; a phone keeps battery and heat down.
 export const pixelRatioLimit = { pc: 2, mobile: 1.5 } as const;

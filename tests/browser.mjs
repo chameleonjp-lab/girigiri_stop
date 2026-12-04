@@ -189,32 +189,44 @@ try {
   await step(23062);assert.equal(await state(),'measure');assert.equal(await has('#again'),true);
   assert.match(await page.locator('#result .best').innerText(),/保存できません/);
   await button('again');await step(23100);assert.equal(await state(),'intro');
-  // The Space key stops the fall once, judged on the frame on screen like a tap.
-  {
-    await page.reload();
-    await page.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
-    const begin=await page.evaluate(()=>performance.now());
-    await button('start');
-    const release=begin+1800, t=target(release,37);
-    await step(release-100);
-    assert.equal(await page.evaluate(t=>window.key(t),release-100),true,'Space during the intro reached the page');
-    await step(release+1);await step(t);
-    assert.equal(await page.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
-    await step(t+1);assert.equal(await state(),'fall','a held key stopped the fall');
-    await page.evaluate(t=>window.key(t),t+1);await step(t+2);assert.equal(await state(),'freeze');
-    await step(t+4800);
-    const value=await page.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
-    const devices=await page.evaluate(()=>({device:document.body.dataset.device,hint:document.querySelector('#how').textContent}));
-    console.log('Space key stop: 37 mm on the',JSON.stringify(devices));
+  // The Space key stops the fall on the PC page only, judged on the frame on screen like a tap.
+  async function keyRound(p,expectStop) {
+    await p.reload();
+    await p.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
+    const pstep=t=>p.evaluate(time=>window.step(time),t);
+    const pstate=()=>p.locator('body').getAttribute('data-view');
+    const begin=await p.evaluate(()=>performance.now());
+    await p.evaluate(()=>document.getElementById('start').click());
+    const H=await p.evaluate(()=>model.height);
+    const release=begin+1800, t=release+1000*Math.sqrt(2*(H-.037)/9.80665);
+    await pstep(release+1);await pstep(t);
+    if(!expectStop) {
+      assert.equal(await p.evaluate(t=>window.key(t),t),false,'Space was taken on the phone page');
+      await pstep(t+1);assert.equal(await pstate(),'fall');
+      return;
+    }
+    assert.equal(await p.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
+    await pstep(t+1);assert.equal(await pstate(),'fall','a held key stopped the fall');
+    await p.evaluate(t=>window.key(t),t+1);await pstep(t+2);assert.equal(await pstate(),'freeze');
+    await pstep(t+4800);
+    const value=await p.locator('#record').innerText();assert.equal(Number(value.replace(/[^0-9]/g,'')),37);
   }
+  const phone=await page.evaluate(()=>({device:document.body.dataset.device,how:document.querySelector('#how').textContent}));
+  console.log('Touch page',JSON.stringify(phone));
+  assert.equal(phone.device,'mobile');assert.match(phone.how,/タップ/);
+  await keyRound(page,false);
   // A desktop browser without touch is served the PC page. Both pages use one storage key for the best.
   {
     const pc=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:1});
     await pc.goto(url);await pc.waitForFunction(()=>document.body.dataset.view==='home',{},{polling:100,timeout:120000});
-    const info=await pc.evaluate(()=>({device:document.body.dataset.device,how:document.querySelector('#how').textContent,
-      best:document.querySelector('#home .best').textContent,ratio:model.gl.getPixelRatio()}));
+    const info=await pc.evaluate(()=>{const b=document.querySelector('#home').getBoundingClientRect();
+      return {device:document.body.dataset.device,how:document.querySelector('#how').textContent,
+        ratio:model.gl.getPixelRatio(),homeCenter:(b.top+b.bottom)/2/innerHeight};});
     console.log('Desktop page',JSON.stringify(info));
     assert.equal(info.device,'pc');assert.match(info.how,/クリック/);
+    assert.ok(Math.abs(info.homeCenter-.5)<.02,'PC title is not half way down');
+    await keyRound(pc,true);
+    if(captures) await pc.screenshot({path:captures+'/pc-measure.png'});
     await pc.close();
   }
   await page.reload();
