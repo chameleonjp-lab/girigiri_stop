@@ -57,3 +57,7 @@ body[data-device=pc] .action:hover:not(:disabled){filter:brightness(1.07)}
 body[data-device=pc] #hint{font-size:17px;padding:10px 20px}
 body[data-device=pc] #sound:hover{background:#22313a}
 @media(max-height:470px){body[data-device=pc] #home{top:auto;bottom:max(13px,env(safe-area-inset-bottom));transform:none}body[data-device=pc] h1{font-size:44px}body[data-device=pc] p{font-size:12px}}
+
+/* Check mode (?check): frame numbers and the marker picture for screen recordings. */
+#probe{position:absolute;left:8px;right:8px;top:max(52px,calc(env(safe-area-inset-top) + 40px));z-index:3;font:800 clamp(16px,4.6vw,26px)/1.3 ui-monospace,monospace;color:#fff;background:#000c;border-radius:4px;padding:6px 10px;pointer-events:none;word-break:break-all}
+#marker{position:absolute;left:50%;top:50%;width:min(60vw,60vh);transform:translate(-50%,-50%);z-index:3;pointer-events:none}
