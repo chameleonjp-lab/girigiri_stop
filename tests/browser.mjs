@@ -210,7 +210,8 @@ try {
       return;
     }
     assert.equal(await p.evaluate(t=>window.key(t,'keydown',{repeat:true}),t),true);
-    await pstep(t+16);assert.equal(await pstate(),'fall','a held key stopped the fall');
+    // 16 ms after the 37 mm frame the lens has already reached the road.
+    await pstep(t+16);assert.equal(await pstate(),'contact','a held key stopped the fall');
     // Pressed while the 37 mm frame was on screen (the next frame not yet shown).
     await p.evaluate(t=>window.key(t),t+20);await pstep(t+22);assert.equal(await pstate(),'freeze');
     await pstep(t+4800);
